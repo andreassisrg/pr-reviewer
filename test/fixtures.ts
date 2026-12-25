@@ -1,0 +1,76 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+export function git(cwd: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
+    cwd,
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  }).trim();
+}
+
+export function write(root: string, files: Record<string, string>): void {
+  for (const [path, content] of Object.entries(files)) {
+    const target = join(root, path);
+    mkdirSync(dirname(target), { recursive: true });
+    writeFileSync(target, content);
+  }
+}
+
+export interface Fixture {
+  root: string;
+  /** Stands in for the repository on GitHub. */
+  remote: string;
+  /** The user's clone, on `main`, which never fetched the pull request. */
+  clone: string;
+  baseSha: string;
+  headSha: string;
+}
+
+/** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
+export function createFixture(): Fixture {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'prr-')));
+  const remote = join(root, 'remote');
+  const clone = join(root, 'clone');
+  mkdirSync(remote);
+  git(remote, 'init', '-q', '-b', 'main');
+  git(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
+  git(remote, 'config', 'core.autocrlf', 'false');
+  write(remote, {
+    'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"commonjs","target":"es2020"},"include":["src"]}\n',
+    'src/shared.ts': 'export function shared() {\n  return 1;\n}\n',
+    'src/legacy.ts': 'export function legacy() {\n  return "old";\n}\n',
+    'src/before.ts': 'export const renamed = [\n  "a long enough file",\n  "for git to detect",\n  "this as a rename",\n];\n',
+    'src/main.ts': 'import { shared } from "./shared";\nimport { legacy } from "./legacy";\nexport const value = [shared(), legacy()];\n',
+  });
+  git(remote, 'add', '-A');
+  git(remote, 'commit', '-qm', 'first');
+  write(remote, { 'README.md': 'base\n' });
+  git(remote, 'add', '-A');
+  git(remote, 'commit', '-qm', 'base');
+  const baseSha = git(remote, 'rev-parse', 'HEAD');
+  git(remote, 'checkout', '-qb', 'feature');
+  git(remote, 'rm', '-q', 'src/legacy.ts');
+  git(remote, 'mv', 'src/before.ts', 'src/after.ts');
+  write(remote, {
+    'src/modern.ts': 'export function modern() {\n  return "new";\n}\n',
+    'src/main.ts': 'import { shared } from "./shared";\nimport { modern } from "./modern";\nexport const value = [shared(), modern()];\n',
+  });
+  git(remote, 'add', '-A');
+  git(remote, 'commit', '-qm', 'head');
+  const headSha = git(remote, 'rev-parse', 'HEAD');
+  git(remote, 'update-ref', 'refs/pull/7/head', headSha);
+  git(remote, 'checkout', '-q', 'main');
+  git(remote, 'branch', '-qD', 'feature');
+  git(root, 'clone', '-q', remote, clone);
+  write(remote, { 'later.txt': 'main moved on\n' });
+  git(remote, 'add', '-A');
+  git(remote, 'commit', '-qm', 'later');
+  return { root, remote, clone, baseSha, headSha };
+}
+
+export function removeFixture(fixture: Fixture): void {
+  rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
+}

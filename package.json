@@ -1,0 +1,64 @@
+{
+  "name": "pr-reviewer",
+  "displayName": "PR Reviewer",
+  "description": "Review GitHub pull requests with native code navigation on both sides of the diff.",
+  "version": "0.1.0",
+  "publisher": "andreassisrg",
+  "private": true,
+  "license": "GPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/andreassisrg/pr-reviewer.git"
+  },
+  "engines": {
+    "vscode": "^1.148.0"
+  },
+  "categories": [
+    "SCM Providers",
+    "Other"
+  ],
+  "extensionKind": [
+    "workspace"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "onStartupFinished"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": true
+    },
+    "virtualWorkspaces": false
+  },
+  "contributes": {
+    "commands": [
+      {
+        "command": "prReviewer.openPullRequest",
+        "title": "Open Pull Request for Review...",
+        "category": "PR Reviewer"
+      }
+    ]
+  },
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint . && npm run typecheck",
+    "test": "vitest run",
+    "test:integration": "node esbuild.mjs --tests && node out/test/integration/run.js",
+    "package": "node esbuild.mjs --production && vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "@types/mocha": "^10.0.10",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.146.0",
+    "@vscode/test-electron": "^4.0.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.17.0",
+    "mocha": "^12.0.3",
+    "typescript": "~6.0",
+    "typescript-eslint": "^8.77.0",
+    "vitest": "^5.1.2"
+  }
+}

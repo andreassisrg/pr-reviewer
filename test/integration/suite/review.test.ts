@@ -1,0 +1,34 @@
+import * as assert from 'node:assert/strict';
+import * as vscode from 'vscode';
+import { folder, until } from '../window';
+
+describe('the review window', () => {
+  it('opens on the first changed file as a diff, pairing the rename', async () => {
+    const input = await until('the diff', () => {
+      const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      return active instanceof vscode.TabInputTextDiff ? active : undefined;
+    });
+    assert.equal(input.original.toString(), vscode.Uri.joinPath(folder('Base'), 'src/before.ts').toString());
+    assert.equal(input.modified.toString(), vscode.Uri.joinPath(folder('PR #7'), 'src/after.ts').toString());
+  });
+
+  for (const [name, target] of [['PR #7', 'modern.ts'], ['Base', 'legacy.ts']] as const) {
+    it(`resolves definitions inside ${name}`, async () => {
+      const main = vscode.Uri.joinPath(folder(name), 'src/main.ts');
+      await vscode.workspace.openTextDocument(main);
+      const definition = await until('the definition', async () => {
+        const found = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(
+          'vscode.executeDefinitionProvider', main, new vscode.Position(2, 33));
+        const uris = found.map((entry) => ('targetUri' in entry ? entry.targetUri : entry.uri).toString());
+        return uris.find((uri) => uri !== main.toString());
+      });
+      assert.equal(definition, vscode.Uri.joinPath(folder(name), 'src', target).toString());
+    });
+  }
+
+  it('does not let files be edited', async () => {
+    const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(folder('PR #7'), 'src/shared.ts'));
+    await vscode.commands.executeCommand('type', { text: 'x' });
+    assert.equal(editor.document.isDirty, false);
+  });
+});

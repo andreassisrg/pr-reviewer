@@ -1,0 +1,25 @@
+import { build } from 'esbuild';
+import { readdirSync } from 'node:fs';
+
+const production = process.argv.includes('--production');
+const common = {
+  bundle: true,
+  platform: 'node',
+  target: 'node22',
+  format: 'cjs',
+  sourcemap: !production,
+  minify: production,
+  external: ['vscode', 'mocha', '@vscode/test-electron'],
+};
+
+await build({ ...common, entryPoints: ['src/extension.ts'], outfile: 'dist/extension.js' });
+
+if (process.argv.includes('--tests')) {
+  const suites = readdirSync('test/integration/suite').map((file) => `test/integration/suite/${file}`);
+  await build({
+    ...common,
+    entryPoints: ['test/integration/run.ts', 'test/integration/index.ts', ...suites],
+    outbase: '.',
+    outdir: 'out',
+  });
+}
