@@ -26,8 +26,9 @@ async function definitionFrom(side: 'base' | 'head', text: string): Promise<{ in
   });
   const position = origin.document.positionAt(origin.document.getText().lastIndexOf(text) + 1);
   origin.selection = new vscode.Selection(position, position);
-  await vscode.commands.executeCommand('editor.action.revealDefinition');
-  const editor = await until('the destination', () => {
+  const editor = await until('the destination', async () => {
+    // Linking packages restarts the TypeScript server, which may still be loading on the first try.
+    if (vscode.window.activeTextEditor === origin) await vscode.commands.executeCommand('editor.action.revealDefinition');
     const active = vscode.window.activeTextEditor;
     return active && active.document.uri.toString() !== main.toString() ? active : undefined;
   });
