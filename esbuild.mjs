@@ -9,6 +9,8 @@ const common = {
   format: 'cjs',
   sourcemap: !production,
   minify: production,
+  // Leaves the test environment out of the package.
+  define: production ? { 'process.env.PR_REVIEWER_TEST': 'undefined' } : {},
   external: ['vscode', 'mocha', '@vscode/test-electron'],
 };
 
