@@ -197,14 +197,14 @@ describe('preparing a review session', () => {
 
   it.skipIf(process.platform === 'win32')('opens repositories with large files that cannot be downloaded', async () => {
     git(fixture.remote, 'checkout', '-q', '--detach', fixture.headSha);
-    write(fixture.remote, { '.gitattributes': '*.big filter=lfs\n', 'a.big': 'pointer\n' });
+    write(fixture.remote, { '.gitattributes': '*.big filter=large\n', 'a.big': 'pointer\n' });
     git(fixture.remote, 'add', '-A');
     git(fixture.remote, 'commit', '-qm', 'large');
     const headSha = git(fixture.remote, 'rev-parse', 'HEAD');
     git(fixture.remote, 'checkout', '-q', 'main');
-    // Like Git LFS, which fails without a server unless it is told to keep the pointers.
+    // Like Git LFS, which may be installed here under its own name, and fails without a server unless it is told to keep the pointers.
     const config = join(fixture.root, 'lfsconfig');
-    writeFileSync(config, '[filter "lfs"]\n\trequired = true\n\tsmudge = "test \\"$GIT_LFS_SKIP_SMUDGE\\" = 1 && cat"\n\tclean = cat\n');
+    writeFileSync(config, '[filter "large"]\n\trequired = true\n\tsmudge = "test \\"$GIT_LFS_SKIP_SMUDGE\\" = 1 && cat"\n\tclean = cat\n');
     const previous = process.env['GIT_CONFIG_GLOBAL'];
     process.env['GIT_CONFIG_GLOBAL'] = config;
     try {
