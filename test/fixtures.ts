@@ -29,6 +29,9 @@ export interface Fixture {
   headSha: string;
 }
 
+/** Pushes a declaration far down the file, where moving to it is a jump worth remembering in the history. */
+export const padding = '// padding\n'.repeat(80);
+
 /** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
 export function createFixture(): Fixture {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'prr-')));
@@ -41,8 +44,9 @@ export function createFixture(): Fixture {
   write(remote, {
     'tsconfig.json': '{"compilerOptions":{"strict":true,"module":"commonjs","target":"es2020"},"include":["src"]}\n',
     'src/shared.ts': 'export function shared() {\n  return 1;\n}\n',
-    'src/legacy.ts': 'export function legacy() {\n  return "old";\n}\n',
+    'src/legacy.ts': padding + 'export function legacy() {\n  return "old";\n}\n',
     'src/before.ts': 'export const renamed = [\n  "a long enough file",\n  "for git to detect",\n  "this as a rename",\n];\n',
+    'src/usage.ts': 'import { shared } from "./shared";\n' + padding + 'function local() {\n  return shared();\n}\n' + padding + 'export const used = local();\n',
     'src/main.ts': 'import { shared } from "./shared";\nimport { legacy } from "./legacy";\nexport const value = [shared(), legacy()];\n',
   });
   git(remote, 'add', '-A');
@@ -55,7 +59,7 @@ export function createFixture(): Fixture {
   git(remote, 'rm', '-q', 'src/legacy.ts');
   git(remote, 'mv', 'src/before.ts', 'src/after.ts');
   write(remote, {
-    'src/modern.ts': 'export function modern() {\n  return "new";\n}\n',
+    'src/modern.ts': padding.replaceAll('padding', 'filler') + 'export function modern() {\n  return "new";\n}\n',
     'src/main.ts': 'import { shared } from "./shared";\nimport { modern } from "./modern";\nexport const value = [shared(), modern()];\n',
   });
   git(remote, 'add', '-A');

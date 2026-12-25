@@ -46,7 +46,10 @@ async function main(): Promise<void> {
     const copied = join(fixture.root, 'r');
     cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });
     const restricted = join(copied, relative(join(fixture.root, 'u'), workspaceFile));
-    const results = await Promise.allSettled([launch('review', workspaceFile), launch('restricted', restricted, 'r', false)]);
+    const results = await Promise.allSettled([
+      launch('review', workspaceFile).then(() => launch('navigation', workspaceFile)),
+      launch('restricted', restricted, 'r', false),
+    ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   } finally {
     server.close();

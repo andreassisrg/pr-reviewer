@@ -144,11 +144,19 @@ describe('preparing a review session', () => {
     expect(existsSync(join(again.headPath, 'src/modern.ts'))).toBe(true);
   });
 
-  it.each([0, 60])('stops when cancelled after %i ms and leaves nothing behind', async (delay) => {
+  it('does nothing when cancelled before starting', async () => {
+    await expect(store.prepare(request({ signal: AbortSignal.abort() }))).rejects.toThrow();
+    expect(leftovers()).toEqual([]);
+  });
+
+  it('stops when cancelled halfway and leaves nothing behind', async () => {
     const controller = new AbortController();
-    if (delay) setTimeout(() => controller.abort(), delay);
-    else controller.abort();
-    await expect(store.prepare(request({ signal: controller.signal }))).rejects.toThrow();
+    const timer = setInterval(() => { if (leftovers().length > 0) controller.abort(); }, 1);
+    try {
+      await expect(store.prepare(request({ signal: controller.signal }))).rejects.toThrow();
+    } finally {
+      clearInterval(timer);
+    }
     expect(leftovers()).toEqual([]);
   });
 

@@ -12,8 +12,8 @@ describe('the review window before it is trusted', () => {
     assert.equal(input.modified.toString(), vscode.Uri.joinPath(folder('PR #7'), 'src/after.ts').toString());
   });
 
-  it('was not trusted on behalf of the user', () => {
+  it('was not trusted on behalf of the user', async () => {
     assert.equal(vscode.workspace.isTrusted, false);
-    assert.equal(vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.isActive, true);
+    await until('the extension', () => vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.isActive || undefined);
   });
 });

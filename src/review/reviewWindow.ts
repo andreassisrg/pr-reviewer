@@ -1,19 +1,18 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { Navigator } from '../navigation/navigator';
+import { DiffView } from './diffView';
 import type { ReviewSession } from './session';
-import { pairOf, type FilePair, type Side } from './sideMap';
-
-const emptyScheme = 'pr-reviewer-empty';
+import { pairOf } from './sideMap';
 
 /** Runs in the dedicated window, where both versions of the pull request are open. */
 export async function startReviewWindow(context: vscode.ExtensionContext, session: ReviewSession): Promise<void> {
-  context.subscriptions.push(
-    vscode.workspace.registerTextDocumentContentProvider(emptyScheme, { provideTextDocumentContent: () => '' }),
-  );
+  const view = new DiffView(session);
+  context.subscriptions.push(view.register(), new Navigator(view).register());
   const [first] = session.files;
   const restored = vscode.window.tabGroups.all.some((group) => group.tabs.length > 0);
-  if (first && !restored) await openDiff(session, pairOf(first));
+  if (first && !restored) await view.open(pairOf(first));
   if (!vscode.workspace.isTrusted) void explainTrust(session);
   if (existsSync(join(session.headPath, '.gitmodules'))) {
     void vscode.window.showInformationMessage('This repository uses git submodules. Their contents are not part of the review.');
@@ -29,18 +28,4 @@ async function explainTrust({ pullRequest: { number, author } }: ReviewSession):
     manage,
   );
   if (choice === manage) await vscode.commands.executeCommand('workbench.trust.manage');
-}
-
-export async function openDiff(session: ReviewSession, pair: FilePair): Promise<void> {
-  const path = pair.head ?? pair.base ?? '';
-  const title = `${path.split('/').pop()} (PR #${session.pullRequest.number})`;
-  await vscode.commands.executeCommand(
-    'vscode.diff', sideUri(session, 'base', pair), sideUri(session, 'head', pair), title, { preview: false },
-  );
-}
-
-function sideUri(session: ReviewSession, side: Side, pair: FilePair): vscode.Uri {
-  const path = pair[side];
-  if (path !== undefined) return vscode.Uri.file(join(side === 'base' ? session.basePath : session.headPath, path));
-  return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${pair.base ?? pair.head}` });
 }
