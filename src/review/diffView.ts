@@ -2,12 +2,15 @@ import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { git } from '../git/git';
 import { isExtendedByReview } from '../languages/maven';
+import type { ChangedFile } from './changedFiles';
 import type { ReviewSession } from './session';
-import { SideMap, type FilePair, type Location, type Side } from './sideMap';
+import { pairOf, SideMap, type FilePair, type Location, type Side } from './sideMap';
 
 const emptyScheme = 'pr-reviewer-empty';
 /** Shows a file as committed, when the one on disk was extended by the review. */
 const committedScheme = 'pr-reviewer-committed';
+/** VS Code previews these as media, which cannot show the empty side of a comparison. */
+const media = /\.(?:jpe?g|jpe|png|bmp|gif|ico|webp|avif|mp3|wav|ogg|oga|mp4|webm)$/i;
 
 /** Shows files of the review, always as a comparison of both versions. */
 export class DiffView {
@@ -33,6 +36,7 @@ export class DiffView {
         },
       }),
       vscode.window.onDidChangeActiveTextEditor((editor) => void this.follow(editor)),
+      keepEmptySideNeutral(),
     );
   }
 
@@ -62,11 +66,25 @@ export class DiffView {
     await this.open(this.map.pair(found), { side: found.side, selection, preview: true });
   }
 
+  title(pair: FilePair): string {
+    return `${(pair.head ?? pair.base ?? '').split('/').pop()} (PR #${this.session.pullRequest.number})`;
+  }
+
+  /** Opens a changed file, or only the side that exists when it is not text. */
+  async openChanged(file: ChangedFile): Promise<void> {
+    const pair = pairOf(file);
+    const side = pair.base === undefined ? 'head' : pair.head === undefined ? 'base' : undefined;
+    if (side && (file.binary || media.test(file.path))) {
+      await vscode.commands.executeCommand('vscode.open', this.uri(side, pair), { preview: true });
+    } else {
+      await this.open(pair, { preview: true });
+    }
+  }
+
   async open(pair: FilePair, options: { side?: Side; selection?: vscode.Range; preview?: boolean } = {}): Promise<void> {
     const { side = pair.head === undefined ? 'base' : 'head', selection, preview = false } = options;
-    const name = (pair.head ?? pair.base ?? '').split('/').pop();
     await vscode.commands.executeCommand(
-      'vscode.diff', this.uri('base', pair), this.uri('head', pair), `${name} (PR #${this.session.pullRequest.number})`,
+      'vscode.diff', this.uri('base', pair), this.uri('head', pair), this.title(pair),
       { preview, selection: side === 'head' ? selection : undefined },
     );
     if (side === 'base') {
@@ -135,6 +153,22 @@ export class DiffView {
     if (vscode.window.activeTextEditor === waiting) await this.follow(waiting);
     else await vscode.window.showTextDocument(waiting.document.uri, { selection: waiting.selection });
   }
+}
+
+/** An empty document still has one line, which would show as removed in a new file and as added in a deleted one. */
+function keepEmptySideNeutral(): vscode.Disposable {
+  const neutral = vscode.window.createTextEditorDecorationType({
+    isWholeLine: true,
+    // Above the color of the comparison, which is drawn in the same layer.
+    backgroundColor: 'var(--vscode-editor-background); z-index: 1',
+  });
+  const cover = (editors: readonly vscode.TextEditor[]) => {
+    for (const editor of editors) {
+      if (editor.document.uri.scheme === emptyScheme) editor.setDecorations(neutral, [new vscode.Range(0, 0, 0, 0)]);
+    }
+  };
+  cover(vscode.window.visibleTextEditors);
+  return vscode.Disposable.from(neutral, vscode.window.onDidChangeVisibleTextEditors(cover));
 }
 
 function selectionSettled(editor: vscode.TextEditor): Promise<void> {

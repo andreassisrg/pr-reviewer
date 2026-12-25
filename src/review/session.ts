@@ -4,7 +4,7 @@ import { dirname, join, relative, resolve } from 'node:path';
 import { git } from '../git/git';
 import type { PullRequest } from '../github/client';
 import { separateMavenProjects } from '../languages/maven';
-import { parseNameStatus, type ChangedFile } from './changedFiles';
+import { parseBinaryPaths, parseNameStatus, type ChangedFile } from './changedFiles';
 
 export interface ReviewSession {
   root: string;
@@ -116,6 +116,9 @@ async function create(root: string, request: SessionRequest): Promise<ReviewSess
     const files = parseNameStatus(await run(['diff', '--name-status', '-z', '--find-renames', mergeBaseSha, headSha]));
     await separateMavenProjects(join(root, 'base'), 'base', signal);
     await separateMavenProjects(join(root, 'head'), 'head', signal);
+    const binary = parseBinaryPaths(
+      await run(['diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--find-renames', mergeBaseSha, headSha]));
+    for (const file of files) if (binary.has(file.path)) file.binary = true;
 
     const stored: StoredSession = { clonePath, pullRequest, files };
     const session = describeSession(root, stored);

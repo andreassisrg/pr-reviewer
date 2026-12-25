@@ -93,6 +93,29 @@
         "title": "Refresh Review Comments",
         "category": "PR Reviewer",
         "icon": "$(refresh)"
+      },
+      {
+        "command": "prReviewer.refreshOverview",
+        "title": "Refresh Pull Request",
+        "category": "PR Reviewer",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "prReviewer.showDescription",
+        "title": "Show Pull Request Description",
+        "category": "PR Reviewer"
+      },
+      {
+        "command": "prReviewer.nextChangedFile",
+        "title": "Next Changed File",
+        "category": "PR Reviewer",
+        "icon": "$(arrow-right)"
+      },
+      {
+        "command": "prReviewer.previousChangedFile",
+        "title": "Previous Changed File",
+        "category": "PR Reviewer",
+        "icon": "$(arrow-left)"
       }
     ],
     "viewsContainers": {
@@ -111,6 +134,18 @@
           "name": "Pull Requests",
           "icon": "$(git-pull-request)",
           "when": "!prReviewer.reviewWindow"
+        },
+        {
+          "id": "prReviewer.overview",
+          "name": "Pull Request",
+          "icon": "$(git-pull-request)",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "id": "prReviewer.changedFiles",
+          "name": "Changed Files",
+          "icon": "$(files)",
+          "when": "prReviewer.reviewWindow"
         }
       ]
     },
@@ -137,6 +172,21 @@
           "command": "prReviewer.refreshComments",
           "when": "view == workbench.panel.comments && prReviewer.reviewWindow",
           "group": "navigation"
+        },
+        {
+          "command": "prReviewer.refreshOverview",
+          "when": "view == prReviewer.overview",
+          "group": "navigation"
+        },
+        {
+          "command": "prReviewer.previousChangedFile",
+          "when": "view == prReviewer.changedFiles",
+          "group": "navigation@1"
+        },
+        {
+          "command": "prReviewer.nextChangedFile",
+          "when": "view == prReviewer.changedFiles",
+          "group": "navigation@2"
         }
       ],
       "commandPalette": [
@@ -179,6 +229,22 @@
         {
           "command": "prReviewer.unresolveThread",
           "when": "false"
+        },
+        {
+          "command": "prReviewer.refreshOverview",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.showDescription",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.nextChangedFile",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.previousChangedFile",
+          "when": "prReviewer.reviewWindow"
         }
       ],
       "comments/commentThread/context": [
@@ -232,7 +298,49 @@
           "group": "inline@3"
         }
       ]
-    }
+    },
+    "colors": [
+      {
+        "id": "prReviewer.addedForeground",
+        "description": "Files that the pull request adds.",
+        "defaults": {
+          "dark": "#73C991",
+          "light": "#007100",
+          "highContrast": "#89D185",
+          "highContrastLight": "#007100"
+        }
+      },
+      {
+        "id": "prReviewer.deletedForeground",
+        "description": "Files that the pull request deletes.",
+        "defaults": {
+          "dark": "#F47067",
+          "light": "#AD0707",
+          "highContrast": "#FF8A80",
+          "highContrastLight": "#AD0707"
+        }
+      },
+      {
+        "id": "prReviewer.modifiedForeground",
+        "description": "Files that the pull request modifies.",
+        "defaults": {
+          "dark": "#E2C08D",
+          "light": "#895503",
+          "highContrast": "#E2C08D",
+          "highContrastLight": "#895503"
+        }
+      },
+      {
+        "id": "prReviewer.renamedForeground",
+        "description": "Files that the pull request renames.",
+        "defaults": {
+          "dark": "#4DAAFC",
+          "light": "#005FB8",
+          "highContrast": "#6FC3FF",
+          "highContrastLight": "#005FB8"
+        }
+      }
+    ]
   },
   "scripts": {
     "build": "node esbuild.mjs",

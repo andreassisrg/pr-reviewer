@@ -1,3 +1,4 @@
+import { combineChecks, type Check, type CheckRunResponse, type StatusResponse } from './checks';
 import type { RepositoryId } from './remote';
 import {
   addThreadMutation, commentsQuery, replyMutation, resolveMutation, reviewQuery, startReviewMutation, threadPosition, toReviewState,
@@ -21,6 +22,19 @@ export interface PullRequestSummary {
   title: string;
   author: string;
   draft: boolean;
+}
+
+export type PullRequestState = 'open' | 'draft' | 'closed' | 'merged';
+
+export interface PullRequestDetails {
+  title: string;
+  author: string;
+  state: PullRequestState;
+  /** Branch names, prefixed with the owner when the pull request comes from a fork. */
+  base: string;
+  head: string;
+  /** Rendered by GitHub. Untrusted. */
+  descriptionHtml: string;
 }
 
 export type PullRequestGroup = 'review' | 'mine' | 'all';
@@ -54,6 +68,17 @@ interface PullResponse {
   user: { login: string } | null;
   base: { ref: string; sha: string };
   head: { sha: string };
+}
+
+interface PullDetailsResponse {
+  title: string;
+  state: string;
+  draft?: boolean;
+  merged_at: string | null;
+  user: { login: string } | null;
+  body_html?: string | null;
+  base: { ref: string; user: { login: string } | null };
+  head: { ref: string; label: string; user: { login: string } | null };
 }
 
 interface ListedPullResponse {
@@ -220,6 +245,30 @@ export class GitHubClient {
     return body.data;
   }
 
+  async getPullRequestDetails({ owner, repo }: RepositoryId, number: number): Promise<PullRequestDetails> {
+    const path = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}`;
+    const { title, user, state, draft, merged_at, body_html, base, head } =
+      (await this.request<PullDetailsResponse>(path, undefined, 'application/vnd.github.full+json')).body;
+    return {
+      title,
+      author: user?.login ?? 'ghost',
+      state: merged_at ? 'merged' : state !== 'open' ? 'closed' : draft ? 'draft' : 'open',
+      base: base.ref,
+      head: head.user?.login === base.user?.login ? head.ref : head.label,
+      descriptionHtml: body_html ?? '',
+    };
+  }
+
+  /** What GitHub Actions, other apps and older integrations reported for a commit. */
+  async getChecks({ owner, repo }: RepositoryId, sha: string): Promise<Check[]> {
+    const commit = `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}`;
+    const [runs, statuses] = await Promise.all([
+      this.getPages<{ check_runs: CheckRunResponse[] }>(`${commit}/check-runs?per_page=100`),
+      this.getPages<{ statuses: StatusResponse[] }>(`${commit}/status?per_page=100`),
+    ]);
+    return combineChecks(runs.flatMap((page) => page.check_runs), statuses.flatMap((page) => page.statuses));
+  }
+
   private async getPages<T>(path: string): Promise<T[]> {
     const pages: T[] = [];
     for (let more = true; more; ) {
@@ -234,7 +283,7 @@ export class GitHubClient {
     return (await this.request<T>(path)).body;
   }
 
-  private async request<T>(path: string, payload?: object): Promise<{ body: T; hasNext: boolean }> {
+  private async request<T>(path: string, payload?: object, accept = 'application/vnd.github+json'): Promise<{ body: T; hasNext: boolean }> {
     const token = await this.getToken();
     let response: Response;
     try {
@@ -243,7 +292,7 @@ export class GitHubClient {
         method: payload ? 'POST' : 'GET',
         body: payload && JSON.stringify(payload),
         headers: {
-          Accept: 'application/vnd.github+json',
+          Accept: accept,
           Authorization: `Bearer ${token}`,
           ...(payload && { 'Content-Type': 'application/json' }),
           'User-Agent': 'vscode-pr-reviewer',

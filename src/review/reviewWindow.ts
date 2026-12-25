@@ -6,15 +6,25 @@ import { ReviewComments } from '../comments/reviewComments';
 import { DependencySetup } from '../dependencies/dependencySetup';
 import type { Environment } from '../environment';
 import { Navigator } from '../navigation/navigator';
+import { ChangedFilesView } from '../overview/changedFilesView';
+import { registerLinks } from '../overview/links';
+import { Overview } from '../overview/overview';
 import { DiffView } from './diffView';
 import type { ReviewSession } from './session';
-import { pairOf } from './sideMap';
+
+export interface ReviewWindow {
+  dependencies: DependencySetup;
+  changedFiles: ChangedFilesView;
+  overview: Overview;
+  conversation: Conversation;
+  comments: ReviewComments;
+}
 
 /** Runs in the dedicated window, where both versions of the pull request are open. */
 export async function startReviewWindow(
   context: vscode.ExtensionContext, session: ReviewSession, environment: Environment, client: ReviewApi,
   log: vscode.LogOutputChannel, report: (error: unknown, retry?: () => void) => void,
-): Promise<{ dependencies: DependencySetup; conversation: Conversation; comments: ReviewComments }> {
+): Promise<ReviewWindow> {
   const view = new DiffView(session);
   const conversation = new Conversation(client, session.pullRequest);
   const comments = new ReviewComments(session, view, conversation, report);
@@ -23,9 +33,14 @@ export async function startReviewWindow(
     environment.onDidChangeSession(() => { if (!conversation.loaded) void loadComments(environment, comments); }),
   );
   context.subscriptions.push(view.register(), new Navigator(view).register());
-  const [first] = session.files;
+  const changedFiles = new ChangedFilesView(session.files, view);
+  const overview = new Overview(session, environment, log);
+  context.subscriptions.push(registerLinks(), changedFiles.register(), overview.register());
   const restored = vscode.window.tabGroups.all.some((group) => group.tabs.length > 0);
-  if (first && !restored) await view.open(pairOf(first));
+  if (!restored) {
+    await vscode.commands.executeCommand('workbench.view.extension.prReviewer');
+    await changedFiles.open(changedFiles.first);
+  }
   const dependencies = new DependencySetup(session, context.workspaceState, log);
   context.subscriptions.push(dependencies.register());
   void loadComments(environment, comments);
@@ -33,7 +48,7 @@ export async function startReviewWindow(
   if (existsSync(join(session.headPath, '.gitmodules'))) {
     void vscode.window.showInformationMessage('This repository uses git submodules. Their contents are not part of the review.');
   }
-  return { dependencies, conversation, comments };
+  return { dependencies, changedFiles, overview, conversation, comments };
 }
 
 /** Opening a review never prompts for an account by itself. */

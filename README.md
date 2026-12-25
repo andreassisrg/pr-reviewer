@@ -15,6 +15,16 @@ pull request in the **PR Reviewer** side bar, or run **PR Reviewer: Open Pull Re
 VS Code keeps language extensions off until you trust the review window. A pull request is someone else's code, and
 trusting it lets language extensions analyze it and, for some languages, run it. The extension never decides that for you.
 
+## What the side bar shows
+
+- **Pull Request**: state, author, branches, description and the checks of the commit under review, each linked to GitHub.
+  Pending checks are refreshed every 30 seconds while the view is visible.
+- **Changed Files**: added files in green, deleted in red, modified in yellow and renamed in blue. The colors can be
+  changed through `workbench.colorCustomizations`, as in `prReviewer.addedForeground`.
+
+VS Code opens files above 50 MB without sharing them with extensions, so code navigation does not work in them, and it
+stops comparing after 5 seconds, when it shows a coarser difference.
+
 ## Dependencies
 
 For JavaScript, TypeScript and Python, each side of the review reuses the packages installed in your clone when its

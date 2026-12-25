@@ -2,15 +2,15 @@ import * as vscode from 'vscode';
 import type { Environment } from '../environment';
 import { findOpenRepositories } from '../git/openRepositories';
 import type { LocalRepository } from '../git/repositories';
-import { GitHubClient, GitHubError, type GitHubErrorKind, type PullRequestGroup, type PullRequestSummary } from '../github/client';
-import { redact } from '../redact';
+import { GitHubClient, GitHubError, type PullRequestGroup, type PullRequestSummary } from '../github/client';
+import { describeError as describe, errorMessages, messageItem, plainText, type MessageNode } from '../treeMessages';
 import { PullRequestLoader, repositoryKey } from './loader';
 
 export type ListNode =
   | { kind: 'repository'; repository: LocalRepository }
   | { kind: 'group'; repository: LocalRepository; group: PullRequestGroup; pullRequests: PullRequestSummary[] }
   | { kind: 'pullRequest'; repository: LocalRepository; group: PullRequestGroup; pullRequest: PullRequestSummary }
-  | { kind: 'message'; label: string; detail?: string; icon?: string; command?: string };
+  | MessageNode;
 
 type ListState = 'signedOut' | 'noRepository' | 'ready';
 
@@ -18,17 +18,6 @@ const groupLabels: Record<PullRequestGroup, { title: string; empty: string }> = 
   review: { title: 'Waiting for My Review', empty: 'No pull requests are waiting for your review' },
   mine: { title: 'Created by Me', empty: 'You have no open pull requests here' },
   all: { title: 'All Open', empty: 'This repository has no open pull requests' },
-};
-
-const errorLabels: Record<GitHubErrorKind, string> = {
-  unauthorized: 'GitHub session expired',
-  sso: 'Single sign-on required',
-  rateLimit: 'GitHub request limit reached',
-  forbidden: 'Permission denied',
-  notFound: 'Repository not found on GitHub',
-  rejected: 'Request rejected by GitHub',
-  server: 'Unexpected GitHub response',
-  offline: 'GitHub is unreachable',
 };
 
 export class PullRequestList implements vscode.TreeDataProvider<ListNode> {
@@ -90,12 +79,7 @@ export class PullRequestList implements vscode.TreeDataProvider<ListNode> {
   getTreeItem(node: ListNode): vscode.TreeItem {
     const { Collapsed, Expanded } = vscode.TreeItemCollapsibleState;
     if (node.kind === 'message') {
-      const item = new vscode.TreeItem(node.label);
-      item.description = node.detail;
-      item.tooltip = node.detail ?? node.label;
-      if (node.icon) item.iconPath = new vscode.ThemeIcon(node.icon);
-      if (node.command) item.command = { command: node.command, title: node.label };
-      return item;
+      return messageItem(node);
     }
     const key = repositoryKey(node.repository);
     if (node.kind === 'repository') {
@@ -136,33 +120,12 @@ export class PullRequestList implements vscode.TreeDataProvider<ListNode> {
 
   private async contents(repository: LocalRepository): Promise<ListNode[]> {
     const { groups, error } = await this.loader.get(repository);
-    const nodes: ListNode[] = error === undefined ? [] : errorNodes(error);
+    const nodes: ListNode[] = error === undefined ? [] : errorMessages(error, 'Could not load pull requests', 'prReviewer.refreshPullRequests');
     if (groups) {
       for (const group of ['review', 'mine', 'all'] as const) nodes.push({ kind: 'group', repository, group, pullRequests: groups[group] });
     }
     return nodes;
   }
-}
-
-function errorNodes(error: unknown): ListNode[] {
-  const kind = error instanceof GitHubError ? error.kind : undefined;
-  const nodes: ListNode[] = [
-    { kind: 'message', label: kind ? errorLabels[kind] : 'Could not load pull requests', detail: describe(error), icon: 'warning' },
-  ];
-  if (kind === 'unauthorized' || kind === 'sso') {
-    nodes.push({ kind: 'message', label: 'Sign In Again', icon: 'sign-in', command: 'prReviewer.signIn' });
-  }
-  nodes.push({ kind: 'message', label: 'Try Again', icon: 'refresh', command: 'prReviewer.refreshPullRequests' });
-  return nodes;
-}
-
-function describe(error: unknown): string {
-  return redact(error instanceof Error ? error.message : String(error));
-}
-
-/** Drops control and text-direction characters, which could make a title read as something else. */
-function plainText(text: string): string {
-  return text.replace(/[\p{Cc}\p{Bidi_Control}]+/gu, ' ');
 }
 
 export function registerPullRequestList(environment: Environment, log: vscode.LogOutputChannel): { list: PullRequestList; disposable: vscode.Disposable } {

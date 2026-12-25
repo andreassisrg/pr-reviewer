@@ -6,12 +6,38 @@ import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 import { emulateFocus, freePort } from './focus';
 import { SessionStore } from '../../src/review/session';
 import { createFixture, git, removeFixture } from '../fixtures';
+import { createGallery, galleryRequest } from '../gallery';
 import { createMonorepo, monorepoRequest } from '../monorepo';
 import { FakeReviews } from './fakeReviews';
+
+/** What GitHub answers about the pull request of the overview suite. */
+function galleryRoutes(sha: string, finished: boolean): Record<string, unknown> {
+  const link = 'https://github.com/octo/gallery/actions/runs/1/job/';
+  const run = (id: number, name: string, status: string, conclusion: string | null) =>
+    ({ id, name, status, conclusion, html_url: link + id, details_url: link + id, app: { name: 'GitHub Actions' } });
+  return {
+    '/repos/octo/gallery/pulls/9': {
+      number: 9, title: 'Redraw **[the](command:evil)** gallery', state: 'open', draft: true, merged_at: null, user: { login: 'guest' },
+      body_html: '<h2 dir="auto">Why</h2><p>See <a href="https://example.com/">the plan</a>, <code>src/app</code> and <a href="command:evil">this</a>.</p>' +
+        '<ul><li><input type="checkbox" checked="" disabled=""> Images</li><li><input type="checkbox" disabled=""> Texts</li></ul><script>evil()</script>',
+      base: { ref: 'main', label: 'octo:main', user: { login: 'octo' } }, head: { ref: 'redraw', label: 'guest:redraw', user: { login: 'guest' } },
+    },
+    [`/repos/octo/gallery/commits/${sha}/check-runs?per_page=100&page=1`]: {
+      check_runs: [
+        run(1, 'lint', 'completed', 'success'), run(2, 'test', 'completed', 'failure'), run(4, 'docs', 'completed', 'skipped'),
+        finished ? run(3, 'build', 'completed', 'success') : run(3, 'build', 'in_progress', null),
+      ],
+    },
+    [`/repos/octo/gallery/commits/${sha}/status?per_page=100&page=1`]: {
+      statuses: [{ id: 5, context: 'legacy-ci', state: 'success', description: 'All good', target_url: 'command:evil' }],
+    },
+  };
+}
 
 async function main(): Promise<void> {
   const fixture = createFixture();
   const monorepo = createMonorepo();
+  const gallery = createGallery();
   git(fixture.clone, 'remote', 'set-url', 'origin', 'https://github.com/octo/demo.git');
   const listClone = join(fixture.root, 'list');
   cpSync(fixture.clone, listClone, { recursive: true });
@@ -40,7 +66,12 @@ async function main(): Promise<void> {
       else request.socket.destroy();
       return;
     }
+    if (mode === 'overview-offline' && request.url?.startsWith('/repos/octo/gallery/')) {
+      request.socket.destroy();
+      return;
+    }
     const routes: Record<string, unknown> = {
+      ...galleryRoutes(gallery.headSha, mode === 'overview-finished'),
       '/repos/octo/demo/pulls/7': {
         number: 7, title: 'Modernize', state: 'open', html_url: 'https://github.com/octo/demo/pull/7', user: { login: 'someone' },
         base: { ref: 'main', sha: fixture.baseSha }, head: { sha: fixture.headSha },
@@ -96,10 +127,13 @@ async function main(): Promise<void> {
     };
     const dependencies = await new SessionStore(join(fixture.root, 'd', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
       .prepare(monorepoRequest(monorepo));
+    const overview = await new SessionStore(join(fixture.root, 'o', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
+      .prepare(galleryRequest(gallery));
     const results = await Promise.allSettled([
       launch('review', workspaceFile).then(() => launch('navigation', workspaceFile)),
       launch('restricted', copyTo('r'), 'r', false),
       launch('comments', copyTo('c'), 'c', false, '/reviews'),
+      launch('overview', overview.workspaceFile, 'o', false),
       launch('dependencies', dependencies.workspaceFile, 'd'),
     ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
@@ -107,6 +141,7 @@ async function main(): Promise<void> {
     server.close();
     removeFixture(fixture);
     removeFixture(monorepo);
+    removeFixture(gallery);
   }
 }
 
