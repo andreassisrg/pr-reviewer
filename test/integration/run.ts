@@ -2,7 +2,8 @@ import { cpSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, relative, resolve } from 'node:path';
-import { runTests } from '@vscode/test-electron';
+import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
+import { emulateFocus, freePort } from './focus';
 import { createFixture, git, removeFixture } from '../fixtures';
 
 async function main(): Promise<void> {
@@ -49,9 +50,14 @@ async function main(): Promise<void> {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
   const resultFile = join(fixture.root, 'workspace-file');
 
-  const launch = (stage: string, target: string, userData = 'u', trusted = true) =>
-    runTests({
-      version: process.env['VSCODE_TEST_VERSION'] ?? 'stable',
+  // Downloaded once up front: parallel launches would extract over each other.
+  const vscodeExecutablePath = await downloadAndUnzipVSCode(process.env['VSCODE_TEST_VERSION'] ?? 'stable');
+
+  const launch = async (stage: string, target: string, userData = 'u', trusted = true) => {
+    const port = await freePort();
+    const stopEmulation = emulateFocus(port);
+    await runTests({
+      vscodeExecutablePath,
       extensionDevelopmentPath: resolve(__dirname, '../../..'),
       extensionTestsPath: join(__dirname, 'index.js'),
       // Without workspace trust, VS Code treats every window as trusted.
@@ -64,8 +70,9 @@ async function main(): Promise<void> {
           fetchUrl: fixture.remote,
         }),
       },
-      launchArgs: [target, '--disable-extensions', '--user-data-dir', join(fixture.root, userData)],
-    });
+      launchArgs: [target, '--disable-extensions', '--user-data-dir', join(fixture.root, userData), `--remote-debugging-port=${port}`],
+    }).finally(stopEmulation);
+  };
 
   try {
     const opened = await Promise.allSettled([launch('open', fixture.clone), launch('list', listClone, 'l')]);
