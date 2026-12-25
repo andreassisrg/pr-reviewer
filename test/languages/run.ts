@@ -139,9 +139,9 @@ async function run(stage: Stage, vscodeExecutablePath: string): Promise<void> {
   }
 }
 
-/** Ends whatever still runs from the temporary folder, such as a Gradle daemon. Nothing else matches it. */
+/** Ends whatever still runs from the temporary folder, such as a Gradle daemon, or has its caches there, such as `go`. Nothing else names it. */
 function stop(root: string): void {
-  for (const line of execFileSync('ps', ['-axww', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n')) {
+  for (const line of execFileSync('ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\n')) {
     if (!line.includes(`${root}/`)) continue;
     try {
       process.kill(Number.parseInt(line, 10), 'SIGKILL');
