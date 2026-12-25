@@ -85,7 +85,7 @@ export class ReviewComments {
   }
 
   private changedFile(uri: vscode.Uri): { side: Side; pair: FilePair } | undefined {
-    const found = uri.scheme === 'file' ? this.view.map.locate(uri.fsPath) : undefined;
+    const found = this.view.locate(uri);
     const pair = found && this.session.files.map(pairOf).find((candidate) => candidate[found.side] === found.path);
     return pair && { side: found.side, pair };
   }

@@ -32,6 +32,9 @@ export interface Fixture {
 /** Pushes a declaration far down the file, where moving to it is a jump worth remembering in the history. */
 export const padding = '// padding\n'.repeat(80);
 
+/** Settings the repository tracks, which the review extends on disk to keep both Maven projects apart. */
+export const committedSettings = '{\n  // Team settings, "quoted"\n  "files.associations": { "*.url": "http://example.com/*x*/" },\n}\n';
+
 /** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
 export function createFixture(): Fixture {
   const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prr-')));
@@ -51,7 +54,7 @@ export function createFixture(): Fixture {
   });
   git(remote, 'add', '-A');
   git(remote, 'commit', '-qm', 'first');
-  write(remote, { 'README.md': 'base\n' });
+  write(remote, { 'README.md': 'base\n', 'pom.xml': '<project/>\n', '.vscode/settings.json': committedSettings });
   git(remote, 'add', '-A');
   git(remote, 'commit', '-qm', 'base');
   const baseSha = git(remote, 'rev-parse', 'HEAD');

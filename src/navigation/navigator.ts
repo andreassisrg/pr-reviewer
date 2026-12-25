@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { suggestExtension } from '../languages/suggestExtension';
 import type { DiffView } from '../review/diffView';
 import type { Side } from '../review/sideMap';
 import { locationsOnSide, type ProviderResult } from './locations';
@@ -60,6 +61,7 @@ export class Navigator {
       if (target === definition && locations.length > 0) return this.go(references);
       const word = editor.document.getText(editor.document.getWordRangeAtPosition(position));
       vscode.window.setStatusBarMessage(`$(info) No ${target.name} found for '${word.slice(0, 40)}'`, 4000);
+      void suggestExtension(editor.document.languageId);
       return;
     }
     if (elsewhere.length === 1) return this.view.reveal(only);

@@ -240,6 +240,7 @@
     "lint": "eslint . && npm run typecheck",
     "test": "vitest run",
     "test:integration": "node esbuild.mjs --tests && node out/test/integration/run.js",
+    "test:languages": "node esbuild.mjs --tests && node out/test/languages/run.js",
     "package": "node esbuild.mjs --production && vsce package --no-dependencies"
   },
   "devDependencies": {

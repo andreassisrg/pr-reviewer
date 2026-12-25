@@ -1,47 +1,10 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { padding } from '../../fixtures';
-import { folder, until } from '../window';
+import { expectView, openAt, pause, uri, view } from '../view';
+import { until } from '../window';
 
-type Side = 'base' | 'head';
 const far = padding.split('\n').length - 1;
-const uri = (side: Side, path: string) => vscode.Uri.joinPath(folder(side === 'base' ? 'Base' : 'PR #7'), path);
-const pause = (ms: number) => new Promise((done) => setTimeout(done, ms));
-
-/** Describes what the user is looking at: both panes, the focused one and the cursor line. */
-function view(): string {
-  const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
-  const editor = vscode.window.activeTextEditor;
-  const name = (target: vscode.Uri) => {
-    const side = target.toString().includes('/base/') ? 'base' : 'head';
-    return target.scheme === 'file' ? `${side}:${target.path.split('/').pop()}` : 'empty';
-  };
-  const panes = input instanceof vscode.TabInputTextDiff
-    ? `${name(input.original)} | ${name(input.modified)}`
-    : input instanceof vscode.TabInputText ? name(input.uri) : 'other';
-  return `${panes} @ ${editor ? `${name(editor.document.uri)}:${editor.selection.active.line}` : 'none'}`;
-}
-
-async function expectView(expected: string): Promise<void> {
-  await until(`view "${expected}"`, () => (view() === expected ? true : undefined), 5000).catch(() => assert.equal(view(), expected));
-  await pause(300);
-  assert.equal(view(), expected, 'the view must be stable');
-}
-
-async function openAt(side: Side, path: string, text: string): Promise<void> {
-  await vscode.commands.executeCommand('workbench.action.closeAllEditors');
-  await vscode.commands.executeCommand('vscode.diff', uri('base', path), uri('head', path), path, { preview: false });
-  await vscode.commands.executeCommand(`workbench.action.compareEditor.focus${side === 'base' ? 'Secondary' : 'Primary'}Side`);
-  const editor = await until('focus', () => {
-    const active = vscode.window.activeTextEditor;
-    return active?.document.uri.toString() === uri(side, path).toString() ? active : undefined;
-  });
-  const offset = editor.document.getText().lastIndexOf(text);
-  assert.ok(offset >= 0, text);
-  const position = editor.document.positionAt(offset + 1);
-  editor.selection = new vscode.Selection(position, position);
-  await pause(300);
-}
 
 const run = (command: string) => vscode.commands.executeCommand(command);
 const back = () => run('workbench.action.navigateBack');
@@ -109,6 +72,16 @@ describe('navigating from either side of the diff', () => {
     });
   }
 
+  for (const delay of [0, 60, 110, 160, 250]) {
+    it(`turns the last of two files into a diff when opened ${delay} ms apart`, async () => {
+      await openAt('head', 'src/main.ts', 'shared()');
+      await vscode.window.showTextDocument(uri('head', 'src/usage.ts'));
+      await pause(delay);
+      await vscode.window.showTextDocument(uri('head', 'src/shared.ts'));
+      await expectView('base:shared.ts | head:shared.ts @ head:shared.ts:0');
+    });
+  }
+
   it('opens library code as a regular file', async () => {
     await openAt('head', 'src/usage.ts', 'used');
     const [library] = await vscode.workspace.findFiles(new vscode.RelativePattern(vscode.Uri.file(vscode.env.appRoot), 'package.json'), null, 1);
@@ -123,5 +96,25 @@ describe('navigating from either side of the diff', () => {
     const before = view();
     await run('editor.action.revealDefinition');
     await expectView(before);
+  });
+
+  it('suggests a missing language extension once', async () => {
+    const messages: string[] = [];
+    const original = vscode.window.showInformationMessage;
+    vscode.window.showInformationMessage = ((message: string) => {
+      messages.push(message);
+      return Promise.resolve(undefined);
+    });
+    try {
+      for (const language of ['go', 'plaintext', 'go']) {
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({ language, content: 'package main' }));
+        await run('editor.action.revealDefinition');
+      }
+    } finally {
+      vscode.window.showInformationMessage = original;
+    }
+    assert.equal(messages.length, 1);
+    assert.match(messages[0] ?? '', /Go extension/);
+    assert.ok((await vscode.commands.getCommands()).includes('extension.open'));
   });
 });

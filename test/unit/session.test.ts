@@ -2,7 +2,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync,
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { SessionStore, type SessionRequest } from '../../src/review/session';
-import { createFixture, git, removeFixture, write, type Fixture } from '../fixtures';
+import { committedSettings, createFixture, git, removeFixture, write, type Fixture } from '../fixtures';
 
 let fixture: Fixture;
 let storage: string;
@@ -173,6 +173,66 @@ describe('preparing a review session', () => {
   it('rejects names that could escape the storage folder', async () => {
     const base = request();
     await expect(store.prepare({ ...base, pullRequest: { ...base.pullRequest, repo: '../../evil' } })).rejects.toThrow(/repository/i);
+  });
+});
+
+describe('keeping both Maven projects apart', () => {
+  const template = 'java.import.maven.projectNameTemplate';
+  const settings = (root: string) => JSON.parse(readFileSync(join(root, '.vscode/settings.json'), 'utf8')) as Record<string, unknown>;
+  const commit = (files: Record<string, string>, ...remove: string[]) => {
+    git(fixture.remote, 'checkout', '-q', '--detach', fixture.baseSha);
+    if (remove.length > 0) git(fixture.remote, 'rm', '-rq', ...remove);
+    write(fixture.remote, files);
+    git(fixture.remote, 'add', '-A');
+    git(fixture.remote, 'commit', '-qm', 'variation');
+    const sha = git(fixture.remote, 'rev-parse', 'HEAD');
+    git(fixture.remote, 'checkout', '-q', 'main');
+    return sha;
+  };
+  const prepare = (mergeBaseSha: string, headSha: string) => {
+    const base = request();
+    return store.prepare({ ...base, pullRequest: { ...base.pullRequest, mergeBaseSha, headSha } });
+  };
+
+  it('names the projects of each side differently and keeps the settings of the repository', async () => {
+    const { basePath, headPath, files } = await store.prepare(request());
+    for (const [path, name] of [[basePath, 'base'], [headPath, 'head']] as const) {
+      expect(settings(path)).toEqual({
+        'files.associations': { '*.url': 'http://example.com/*x*/' },
+        'search.exclude': { '.vscode/settings.json': true },
+        [template]: `[groupId]-[artifactId]-${name}`,
+      });
+      expect(git(path, 'show', 'HEAD:.vscode/settings.json')).toBe(committedSettings.trim());
+    }
+    expect(files.map(({ path }) => path)).not.toContain('.vscode/settings.json');
+  });
+
+  it('extends the name the repository chose', async () => {
+    const sha = commit({ '.vscode/settings.json': JSON.stringify({ [template]: 'team-[artifactId]' }) });
+    const { basePath, headPath } = await prepare(sha, sha);
+    expect([settings(basePath)[template], settings(headPath)[template]]).toEqual(['team-[artifactId]-base', 'team-[artifactId]-head']);
+  });
+
+  it('hides the settings it had to create', async () => {
+    const sha = commit({ 'module/pom.xml': '<project/>' }, 'pom.xml', '.vscode');
+    const { headPath } = await prepare(sha, sha);
+    expect(settings(headPath)).toEqual({ 'files.exclude': { '.vscode': true }, [template]: '[groupId]-[artifactId]-head' });
+  });
+
+  it('writes nothing when there is no Maven project', async () => {
+    const sha = commit({}, 'pom.xml', '.vscode');
+    const { basePath, headPath } = await prepare(fixture.baseSha, sha);
+    expect(existsSync(join(headPath, '.vscode'))).toBe(false);
+    expect(settings(basePath)[template]).toBeDefined();
+  });
+
+  it.each([
+    ['settings it cannot read', { '.vscode/settings.json': '{ "a": ' + '/*'.repeat(200_000) }],
+    ['a file in place of the settings folder', { '.vscode': 'x' }],
+  ])('leaves %s alone', async (_name, files) => {
+    const sha = commit(files, '.vscode');
+    const { headPath } = await prepare(sha, sha);
+    expect(git(headPath, 'status', '--porcelain')).toBe('');
   });
 });
 

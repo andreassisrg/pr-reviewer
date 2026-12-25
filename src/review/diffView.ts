@@ -1,9 +1,13 @@
 import { join } from 'node:path';
 import * as vscode from 'vscode';
+import { git } from '../git/git';
+import { isExtendedByReview } from '../languages/maven';
 import type { ReviewSession } from './session';
-import { SideMap, type FilePair, type Side } from './sideMap';
+import { SideMap, type FilePair, type Location, type Side } from './sideMap';
 
 const emptyScheme = 'pr-reviewer-empty';
+/** Shows a file as committed, when the one on disk was extended by the review. */
+const committedScheme = 'pr-reviewer-committed';
 
 /** Shows files of the review, always as a comparison of both versions. */
 export class DiffView {
@@ -12,6 +16,8 @@ export class DiffView {
   private converted: { uri: string; line: number } | undefined;
   private current: string | undefined;
   private converting = false;
+  /** A plain editor opened while another one was being turned into a diff. */
+  private waiting: vscode.TextEditor | undefined;
 
   constructor(private readonly session: ReviewSession) {
     this.map = new SideMap(session.basePath, session.headPath, session.files);
@@ -20,13 +26,28 @@ export class DiffView {
   register(): vscode.Disposable {
     return vscode.Disposable.from(
       vscode.workspace.registerTextDocumentContentProvider(emptyScheme, { provideTextDocumentContent: () => '' }),
+      vscode.workspace.registerTextDocumentContentProvider(committedScheme, {
+        provideTextDocumentContent: (uri) => {
+          const { side, path } = this.locate(uri)!;
+          return git(['cat-file', 'blob', `HEAD:${path}`], { cwd: side === 'base' ? this.session.basePath : this.session.headPath });
+        },
+      }),
       vscode.window.onDidChangeActiveTextEditor((editor) => void this.follow(editor)),
     );
   }
 
+  /** The file of the review that a document shows. */
+  locate(uri: vscode.Uri): Location | undefined {
+    if (uri.scheme === committedScheme) {
+      const [, side, ...path] = uri.path.split('/');
+      return { side: side === 'base' ? 'base' : 'head', path: path.join('/') };
+    }
+    return uri.scheme === 'file' ? this.map.locate(uri.fsPath) : undefined;
+  }
+
   sideOf(uri: vscode.Uri): Side | undefined {
     if (uri.scheme === emptyScheme) return uri.path.startsWith('/base/') ? 'base' : 'head';
-    return uri.scheme === 'file' ? this.map.locate(uri.fsPath)?.side : undefined;
+    return this.locate(uri)?.side;
   }
 
   /** Opens a location as a diff with the cursor on its own side, or as a regular file when it is outside the review. */
@@ -61,14 +82,19 @@ export class DiffView {
   /** The document of one side of the diff, or an empty one named after `fallback` when that side has no file. */
   uri(side: Side, pair: FilePair, fallback = pair.base ?? pair.head): vscode.Uri {
     const path = pair[side];
+    if (path !== undefined && isExtendedByReview(path)) return vscode.Uri.from({ scheme: committedScheme, path: `/${side}/${path}` });
     if (path !== undefined) return vscode.Uri.file(join(side === 'base' ? this.session.basePath : this.session.headPath, path));
     return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${fallback}` });
   }
 
   /** Ctrl+click, search and the explorer open plain files, which are replaced by their diff. */
   private async follow(editor: vscode.TextEditor | undefined): Promise<void> {
-    if (!editor || this.converting) return;
+    if (!editor) return;
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+    if (this.converting) {
+      if (tab?.input instanceof vscode.TabInputText && tab.input.uri.toString() === editor.document.uri.toString()) this.waiting = editor;
+      return;
+    }
     const found = editor.document.uri.scheme === 'file' ? this.map.locate(editor.document.uri.fsPath) : undefined;
     const uri = editor.document.uri.toString();
     const pair = found && this.map.pair(found);
@@ -83,7 +109,9 @@ export class DiffView {
       await selectionSettled(editor);
       const { selection } = editor;
       const returning = this.current === pairKey && this.converted?.uri === uri && this.converted.line === selection.active.line;
-      if (returning) {
+      if (this.waiting && this.waiting.document.uri.toString() !== uri) {
+        // Another file replaced this one, and is handled below.
+      } else if (returning) {
         // Going back from the diff lands on the plain editor it replaced: skip that step.
         await vscode.commands.executeCommand('workbench.action.navigateBack');
       } else {
@@ -100,6 +128,12 @@ export class DiffView {
       const nowPair = now && this.map.pair(now);
       this.current = nowPair && `${nowPair.base}\n${nowPair.head}`;
     }
+    const { waiting } = this;
+    this.waiting = undefined;
+    if (!waiting || waiting.document.uri.toString() === uri) return;
+    // The diff may have opened over the newer file.
+    if (vscode.window.activeTextEditor === waiting) await this.follow(waiting);
+    else await vscode.window.showTextDocument(waiting.document.uri, { selection: waiting.selection });
   }
 }
 

@@ -34,6 +34,8 @@ first and shows the exact commands, because installing third-party code can run 
 - `npm run lint`
 - `npm test`
 - `npm run test:integration` runs the extension in a real VS Code
+- `npm run test:languages` checks navigation with the Go, Python and Java extensions installed on your machine (macOS only,
+  not part of CI). Add `go`, `python`, `maven`, `gradle` or `restricted` after `--` to run only some of them
 
 ## License
 

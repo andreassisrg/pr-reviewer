@@ -18,7 +18,7 @@ if (process.argv.includes('--tests')) {
   const suites = readdirSync('test/integration/suite').map((file) => `test/integration/suite/${file}`);
   await build({
     ...common,
-    entryPoints: ['test/integration/run.ts', 'test/integration/index.ts', ...suites],
+    entryPoints: ['test/integration/run.ts', 'test/integration/index.ts', 'test/languages/run.ts', ...suites],
     outbase: '.',
     outdir: 'out',
   });

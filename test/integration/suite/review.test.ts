@@ -1,5 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
+import { committedSettings } from '../../fixtures';
+import { pause } from '../view';
 import { folder, until } from '../window';
 
 describe('the review window', () => {
@@ -30,5 +32,25 @@ describe('the review window', () => {
     const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(folder('PR #7'), 'src/shared.ts'));
     await vscode.commands.executeCommand('type', { text: 'x' });
     assert.equal(editor.document.isDirty, false);
+  });
+
+  it('shows tracked settings as committed, without what the review added to them', async () => {
+    for (const [side, name] of [['head', 'PR #7'], ['base', 'Base']] as const) {
+      const file = vscode.Uri.joinPath(folder(name), '.vscode/settings.json');
+      assert.match(new TextDecoder().decode(await vscode.workspace.fs.readFile(file)), /projectNameTemplate/);
+      await vscode.window.showTextDocument(file);
+      const input = await until('the diff', () => {
+        const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        return active instanceof vscode.TabInputTextDiff && active.modified.path.endsWith('settings.json') ? active : undefined;
+      });
+      for (const shown of [input.original, input.modified]) {
+        assert.equal((await vscode.workspace.openTextDocument(shown)).getText(), committedSettings);
+      }
+      const settled = () => vscode.window.tabGroups.all.flatMap((group) => group.tabs).every((tab) => !(tab.input instanceof vscode.TabInputText));
+      await until('the plain file to be replaced', () => settled() || undefined);
+      await until(`focus on ${side}`, () => (vscode.window.activeTextEditor?.document.uri.path.startsWith(`/${side}/`) ? true : undefined));
+      await pause(300);
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
+    }
   });
 });
