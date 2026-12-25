@@ -12,6 +12,7 @@ const text = ({ body }: vscode.Comment) => (typeof body === 'string' ? body : bo
 
 describe('a pull request that moves on during the review', () => {
   let review: ReviewWindow;
+  let settings: unknown[];
   const messages: string[] = [];
   const original = { info: vscode.window.showInformationMessage, error: vscode.window.showErrorMessage };
   // Stands in for the user's own way of starting a thread.
@@ -24,6 +25,8 @@ describe('a pull request that moves on during the review', () => {
     const extension = vscode.extensions.getExtension<ReviewWindow>('andreassisrg.pr-reviewer');
     assert.ok(extension);
     review = await extension.activate();
+    settings = (vscode.workspace.workspaceFolders ?? []).map(({ uri: folder }) =>
+      vscode.workspace.getConfiguration('files', folder).inspect('readonlyInclude')?.workspaceFolderValue);
     await run('prReviewer.refreshComments');
   });
   after(() => {
@@ -62,6 +65,10 @@ describe('a pull request that moves on during the review', () => {
       const [target, range] = 'targetUri' in entry ? [entry.targetUri, entry.targetSelectionRange ?? entry.targetRange] : [entry.uri, entry.range];
       return target.toString() === uri(side, path).toString() && range.start.line === line;
     }) || undefined;
+  });
+
+  it('knows the settings of both sides before any file is shown, because the Java extension reads them once', () => {
+    assert.deepEqual(settings, [{ '**': true }, { '**': true }]);
   });
 
   it('announces new commits once, without changing anything', async () => {

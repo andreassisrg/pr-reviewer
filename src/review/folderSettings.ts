@@ -54,6 +54,12 @@ export async function applySettings(worktree: string, side: Side): Promise<void>
   await writeFile(file, JSON.stringify({ ...own, ...hidden, ...reviewSettings, ...(isMaven && { [template]: `${name}-${side}` }) }, null, 2));
 }
 
+/** What VS Code has to know before a file is shown: the Java extension reads the names once, when it starts. */
+export async function readEssentialSettings(worktree: string): Promise<Record<string, unknown>> {
+  const written = parseSettings(await readFile(join(worktree, settingsPath), 'utf8').catch(() => '')) ?? {};
+  return Object.fromEntries(Object.entries(written).filter(([name]) => name === 'files.readonlyInclude' || name === template));
+}
+
 /** Removes the settings of the review. Checking out the version again brings back the ones of the repository. */
 export async function removeSettings(worktree: string): Promise<void> {
   // Without a settings folder there is nothing to remove, and a folder with other files stays.

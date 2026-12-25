@@ -17,6 +17,7 @@ import { FinishReview } from './finishReview';
 import type { Lease } from './lease';
 import { ReviewUpdates, type PullRequestSource } from './reviewUpdates';
 import type { ReviewSession, SessionStore } from './session';
+import { settingsLoaded } from './settingsLoaded';
 
 export interface ReviewWindow {
   dependencies: DependencySetup;
@@ -35,6 +36,7 @@ export async function startReviewWindow(
   environment: Environment, client: ReviewApi & PullRequestSource,
   log: vscode.LogOutputChannel, report: (error: unknown, retry?: () => void) => void,
 ): Promise<ReviewWindow> {
+  await settingsLoaded(session);
   const view = new DiffView(session);
   const conversation = new Conversation(client, session.pullRequest);
   const comments = new ReviewComments(session, view, conversation, report);
