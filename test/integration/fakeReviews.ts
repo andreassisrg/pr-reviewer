@@ -16,7 +16,7 @@ export class FakeReviews {
   private mode = '';
   private ids = 0;
 
-  constructor(private readonly headSha: string) {
+  constructor(private headSha: string) {
     this.latestSha = headSha;
     const add = (input: Input, extra: object = {}) => this.threads.push(Object.assign(this.thread(input, 'someone'), extra));
     add({ path: 'src/main.ts', side: 'LEFT', startLine: 2, line: 3, body: 'On the **base** side' });
@@ -24,6 +24,11 @@ export class FakeReviews {
     add({ path: 'src/gone.ts', side: 'RIGHT', line: 4, body: 'No longer changed' }, { isOutdated: true, line: null, commit: 'older' });
     add({ path: 'src/modern.ts', subjectType: 'FILE', body: 'About the file' });
     add({ path: 'src/after.ts', side: 'LEFT', line: 1, body: 'Done' }, { isResolved: true, resolvedBy: { login: 'someone' } });
+  }
+
+  /** The pull request gets another latest commit. Threads keep the one they were written on. */
+  push(headSha: string): void {
+    this.headSha = this.latestSha = headSha;
   }
 
   async handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
@@ -40,6 +45,7 @@ export class FakeReviews {
       response.end(JSON.stringify({ threads: this.threads, pending: this.pending, submitted: this.submitted }));
       return;
     }
+    if (request.method === 'GET') return void response.writeHead(404).end('{}');
     let text = '';
     for await (const chunk of request) text += String(chunk);
     const payload = JSON.parse(text) as { query?: string; variables?: { input: Input } } & Record<string, unknown>;

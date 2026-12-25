@@ -13,6 +13,7 @@ export interface Environment {
   onDidChangeSession: vscode.Event<void>;
   fetchSource(repository: RepositoryId): Promise<{ fetchUrl: string; fetchEnv?: Record<string, string> }>;
   openWindow(workspaceFile: string): Promise<void>;
+  closeWindow(): Promise<void>;
 }
 
 export function createEnvironment(context: vscode.ExtensionContext): Environment {
@@ -24,7 +25,10 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
     const sessionChanged = new vscode.EventEmitter<void>();
     return {
       apiUrl,
-      getToken: () => Promise.resolve('test-token'),
+      getToken: () => {
+        signedIn = true;
+        return Promise.resolve('test-token');
+      },
       findToken: () => Promise.resolve(signedIn ? 'test-token' : undefined),
       signIn: () => {
         signedIn = true;
@@ -34,6 +38,7 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
       onDidChangeSession: sessionChanged.event,
       fetchSource: () => Promise.resolve({ fetchUrl }),
       openWindow: () => Promise.resolve(),
+      closeWindow: () => Promise.resolve(),
     };
   }
   return {
@@ -54,6 +59,9 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
     }),
     openWindow: async (workspaceFile) => {
       await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(workspaceFile), { forceNewWindow: true });
+    },
+    closeWindow: async () => {
+      await vscode.commands.executeCommand('workbench.action.closeWindow');
     },
   };
 }

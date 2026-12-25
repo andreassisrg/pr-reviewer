@@ -1,11 +1,11 @@
-import { cpSync, readFileSync } from 'node:fs';
+import { cpSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 import { emulateFocus, freePort } from './focus';
 import { SessionStore } from '../../src/review/session';
-import { createFixture, git, removeFixture } from '../fixtures';
+import { createFixture, forcePush, git, push, removeFixture } from '../fixtures';
 import { createGallery, galleryRequest } from '../gallery';
 import { createMonorepo, monorepoRequest } from '../monorepo';
 import { FakeReviews } from './fakeReviews';
@@ -51,7 +51,33 @@ async function main(): Promise<void> {
   };
   const reviews = new FakeReviews(fixture.headSha);
   const submitReviews = new FakeReviews(fixture.headSha);
+  // The update suite has a pull request of its own, which /updates/test/<push> moves on.
+  const versions: Record<string, { headSha: string; baseSha: string }> = { opened: fixture, push: push(fixture), forcePush: forcePush(fixture) };
+  let version = versions['opened'] ?? fixture;
+  const updateReviews = new FakeReviews(fixture.headSha);
   const server = createServer((request, response) => {
+    if (request.url?.startsWith('/updates/')) {
+      const path = request.url.slice('/updates'.length);
+      const next = versions[path.slice('/test/'.length)];
+      if (path.startsWith('/test/') && next) {
+        version = next;
+        updateReviews.push(next.headSha);
+        response.end('{}');
+      } else if (path === '/repos/octo/demo/pulls/7') {
+        response.end(JSON.stringify({
+          number: 7, title: 'Modernize', state: 'open', html_url: 'https://github.com/octo/demo/pull/7', user: { login: 'someone' },
+          base: { ref: 'main', sha: version.baseSha }, head: { sha: version.headSha },
+        }));
+      } else if (path === `/repos/octo/demo/compare/main...${version.headSha}`) {
+        response.end(JSON.stringify({ merge_base_commit: { sha: version.baseSha } }));
+      } else if (path.startsWith('/repos/')) {
+        response.writeHead(404).end('{}');
+      } else {
+        request.url = `/reviews${path}`;
+        void updateReviews.handle(request, response);
+      }
+      return;
+    }
     if (request.url?.startsWith('/reviews/')) {
       void reviews.handle(request, response);
       return;
@@ -79,7 +105,7 @@ async function main(): Promise<void> {
     const routes: Record<string, unknown> = {
       ...galleryRoutes(gallery.headSha, mode === 'overview-finished'),
       '/repos/octo/demo/pulls/7': {
-        number: 7, title: 'Modernize', state: 'open', html_url: 'https://github.com/octo/demo/pull/7', user: { login: 'someone' },
+        number: 7, title: 'Modernize', state: mode === 'closed' ? 'closed' : 'open', html_url: 'https://github.com/octo/demo/pull/7', user: { login: 'someone' },
         base: { ref: 'main', sha: fixture.baseSha }, head: { sha: fixture.headSha },
       },
       [`/repos/octo/demo/compare/main...${fixture.headSha}`]: { merge_base_commit: { sha: fixture.baseSha } },
@@ -136,7 +162,21 @@ async function main(): Promise<void> {
       .prepare(monorepoRequest(monorepo));
     const overview = await new SessionStore(join(fixture.root, 'o', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
       .prepare(galleryRequest(gallery));
+    const updated = join(fixture.root, 'p', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions');
+    const { headSha, baseSha } = fixture;
+    const update = await new SessionStore(updated).prepare({
+      clonePath: fixture.clone, fetchUrl: fixture.remote,
+      pullRequest: {
+        owner: 'octo', repo: 'demo', number: 7, title: 'Modernize', author: 'someone', url: 'https://github.com/octo/demo/pull/7',
+        headSha, mergeBaseSha: baseSha,
+      },
+    });
     const results = await Promise.allSettled([
+      launch('update', update.workspaceFile, 'p', true, '/updates').then(() => {
+        // The suite ends by finishing the review, whose window then closed.
+        const left = readdirSync(updated);
+        if (left.length > 0) throw new Error(`Finishing the review left ${left.join(', ')}`);
+      }),
       launch('review', workspaceFile).then(() => launch('navigation', workspaceFile)),
       launch('restricted', copyTo('r'), 'r', false),
       launch('comments', copyTo('c'), 'c', false, '/reviews'),

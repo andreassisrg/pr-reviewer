@@ -14,7 +14,8 @@ export class DependencySetup {
   private readonly closing = new AbortController();
   private latest: Promise<DependencyState>;
   private installing: Promise<void> | undefined;
-  private offered = false;
+  /** What was missing when the user was last asked. */
+  private offered = '';
 
   constructor(
     private readonly session: ReviewSession, private readonly memory: vscode.Memento, private readonly log: vscode.LogOutputChannel,
@@ -38,6 +39,15 @@ export class DependencySetup {
   /** Settles when the dependencies found so far are in place. */
   async missing(): Promise<MissingDependencies[]> {
     return (await this.latest).missing;
+  }
+
+  /** Changes the files under review while nothing is linked or installed, and prepares the dependencies again. */
+  async whileHeld(work: () => Promise<void>): Promise<void> {
+    if (this.installing) throw new Error('Dependencies are being installed. Update the review when that ends.');
+    const changed = this.latest.then(work);
+    this.latest = changed.catch(() => undefined).then(() => this.refresh());
+    await changed;
+    void this.offer();
   }
 
   install(): Promise<void> {
@@ -68,8 +78,9 @@ export class DependencySetup {
 
   private async offer(): Promise<void> {
     const missing = await this.missing();
-    if (missing.length === 0 || this.offered || !vscode.workspace.isTrusted) return;
-    this.offered = true;
+    const asked = JSON.stringify(missing.map(({ side, root: { language, dir } }) => [side, language, dir]));
+    if (missing.length === 0 || this.offered === asked || !vscode.workspace.isTrusted) return;
+    this.offered = asked;
     const install = 'Install...';
     const places = [...new Set(missing.map((entry) => this.placeOf(entry)))];
     const listed = places.length > 3 ? `${places.slice(0, 3).join(', ')} and ${places.length - 3} more` : places.join(', ');

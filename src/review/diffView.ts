@@ -14,13 +14,14 @@ const media = /\.(?:jpe?g|jpe|png|bmp|gif|ico|webp|avif|mp3|wav|ogg|oga|mp4|webm
 
 /** Shows files of the review, always as a comparison of both versions. */
 export class DiffView {
-  readonly map: SideMap;
+  map: SideMap;
   /** The last plain editor turned into a diff. Its entry stays in the editor history. */
   private converted: { uri: string; line: number } | undefined;
   private current: string | undefined;
   private converting = false;
   /** A plain editor opened while another one was being turned into a diff. */
   private waiting: vscode.TextEditor | undefined;
+  private readonly committedChanged = new vscode.EventEmitter<vscode.Uri>();
 
   constructor(private readonly session: ReviewSession) {
     this.map = new SideMap(session.basePath, session.headPath, session.files);
@@ -29,7 +30,9 @@ export class DiffView {
   register(): vscode.Disposable {
     return vscode.Disposable.from(
       vscode.workspace.registerTextDocumentContentProvider(emptyScheme, { provideTextDocumentContent: () => '' }),
+      this.committedChanged,
       vscode.workspace.registerTextDocumentContentProvider(committedScheme, {
+        onDidChange: this.committedChanged.event,
         provideTextDocumentContent: (uri) => {
           const { side, path } = this.locate(uri)!;
           return git(['cat-file', 'blob', `HEAD:${path}`], { cwd: side === 'base' ? this.session.basePath : this.session.headPath });
@@ -52,6 +55,63 @@ export class DiffView {
   sideOf(uri: vscode.Uri): Side | undefined {
     if (uri.scheme === emptyScheme) return uri.path.startsWith('/base/') ? 'base' : 'head';
     return this.locate(uri)?.side;
+  }
+
+  /** Whether the version under review has a file. */
+  async exists({ side, path }: Location): Promise<boolean> {
+    const cwd = side === 'base' ? this.session.basePath : this.session.headPath;
+    return git(['cat-file', '-e', `HEAD:${path}`], { cwd }).then(() => true, () => false);
+  }
+
+  /** Points the open comparisons at the version now under review, and closes the ones whose files are gone. */
+  async sessionChanged(renames: Record<Side, Map<string, string>>): Promise<void> {
+    this.map = new SideMap(this.session.basePath, this.session.headPath, this.session.files);
+    this.converted = undefined;
+    for (const { uri } of vscode.workspace.textDocuments) if (uri.scheme === committedScheme) this.committedChanged.fire(uri);
+    const focused = vscode.window.tabGroups.activeTabGroup.viewColumn;
+    for (const { tabs, viewColumn, activeTab } of [...vscode.window.tabGroups.all]) {
+      const shown = activeTab?.input;
+      let next = shown instanceof vscode.TabInputTextDiff ? { base: shown.original, head: shown.modified } : undefined;
+      let changed = false;
+      for (const { input, isPreview, isActive } of [...tabs]) {
+        const uris = input instanceof vscode.TabInputTextDiff ? [input.modified, input.original]
+          : input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? [input.uri] : [];
+        const locations = uris.map((uri) => this.locate(uri)).filter((location) => location !== undefined);
+        if (locations.length === 0) continue;
+        const pair = await this.successor(locations, renames);
+        const now = pair && { base: this.uri('base', pair), head: this.uri('head', pair) };
+        if (input instanceof vscode.TabInputTextDiff) {
+          if (now?.base.toString() === input.original.toString() && now.head.toString() === input.modified.toString()) continue;
+          if (now) await vscode.commands.executeCommand('vscode.diff', now.base, now.head, this.title(pair), { viewColumn, preserveFocus: true, preview: isPreview });
+          if (isActive) next = now;
+        } else if (pair) {
+          continue;
+        }
+        changed = true;
+        const same = tabKey(input);
+        await vscode.window.tabGroups.close(vscode.window.tabGroups.all.filter((group) => group.viewColumn === viewColumn)
+          .flatMap((group) => group.tabs).filter((tab) => tabKey(tab.input) === same), true);
+      }
+      // Opening the others may have covered the one on screen.
+      if (changed && next) {
+        await vscode.commands.executeCommand('vscode.diff', next.base, next.head, this.titleOf(next), { viewColumn, preserveFocus: viewColumn !== focused });
+      }
+    }
+  }
+
+  private titleOf({ base, head }: Record<Side, vscode.Uri>): string | undefined {
+    const found = this.locate(head) ?? this.locate(base);
+    return found && this.title(this.map.pair(found));
+  }
+
+  /** The comparison that shows a file in the version now under review. The pull request's side decides. */
+  private async successor(locations: Location[], renames: Record<Side, Map<string, string>>): Promise<FilePair | undefined> {
+    for (const { side, path } of locations) {
+      for (const candidate of new Set([renames[side].get(path) ?? path, path])) {
+        if (await this.exists({ side, path: candidate })) return this.map.pair({ side, path: candidate });
+      }
+    }
+    return undefined;
   }
 
   /** Opens a location as a diff with the cursor on its own side, or as a regular file when it is outside the review. */
@@ -169,6 +229,11 @@ function keepEmptySideNeutral(): vscode.Disposable {
   };
   cover(vscode.window.visibleTextEditors);
   return vscode.Disposable.from(neutral, vscode.window.onDidChangeVisibleTextEditors(cover));
+}
+
+function tabKey(input: unknown): string | undefined {
+  if (input instanceof vscode.TabInputTextDiff) return `${input.original.toString()}\n${input.modified.toString()}`;
+  return input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom ? input.uri.toString() : undefined;
 }
 
 function selectionSettled(editor: vscode.TextEditor): Promise<void> {

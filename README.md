@@ -31,6 +31,16 @@ stops comparing after 5 seconds, when it shows a coarser difference.
 comments. It includes the drafts of your pending review on GitHub, even one started on the website. The review stays
 on the commit you were looking at, and you are asked first when the pull request has newer ones.
 
+## Updating and finishing a review
+
+A review keeps showing the version you opened. When the pull request gets new commits, a message offers to update it, and
+**PR Reviewer: Update Review** does the same. Pending comments stay on GitHub, and text you have not sent moves along with
+its lines. If an update fails or is cancelled, the previous version stays.
+
+**PR Reviewer: Finish Review** closes the window and removes its files from this computer, never anything in your clone.
+In your other windows, **Reviews on This Computer** lists what is still on disk and can remove the reviews of closed and
+merged pull requests.
+
 ## Dependencies
 
 For JavaScript, TypeScript and Python, each side of the review reuses the packages installed in your clone when its

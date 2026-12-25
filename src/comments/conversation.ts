@@ -12,8 +12,8 @@ export type Target = { threadId: string } | NewThread;
 export interface OutgoingComment {
   target: Target;
   body: string;
-  /** What was already tried, and the comments that existed before that. */
-  attempt?: { bodies: Set<string>; known: Set<string> };
+  /** What was already tried, and where, and the comments that existed before that. */
+  attempt?: { bodies: Set<string>; targets: Set<Target>; known: Set<string> };
 }
 
 /** A review on its way to GitHub. Submitting the same object again never submits it twice. */
@@ -22,8 +22,10 @@ export interface OutgoingReview {
   body: string;
   /** What the user was shown when they decided. */
   basis: ReviewState;
+  /** The commit that was on screen then. */
+  reviewedSha: string;
   /** What was already tried, and the reviews that existed before that. */
-  attempt?: { tried: { event: ReviewEvent; body: string; pendingId?: string }[]; known: Set<string> };
+  attempt?: { tried: { event: ReviewEvent; body: string; commitSha: string; pendingId?: string }[]; known: Set<string> };
 }
 
 export class CommentError extends Error {
@@ -47,6 +49,8 @@ const submittedStates: Record<ReviewEvent, SubmittedReview['state']> = {
 /** The review threads of a pull request and the account's pending review, as last seen on GitHub. */
 export class Conversation {
   threads: ReviewThread[] = [];
+  /** The version under review was left behind in a way that the latest commit alone does not show. */
+  outdated = false;
   private state: ReviewState | undefined;
   private queue: Promise<unknown> = Promise.resolve();
   private readonly listeners = new Set<() => void>();
@@ -79,6 +83,11 @@ export class Conversation {
     return { dispose: () => this.listeners.delete(listener) };
   }
 
+  /** Changes the version under review while nothing is on its way to GitHub. */
+  whileHeld(work: () => Promise<void>): Promise<void> {
+    return this.enqueue(work);
+  }
+
   reload(): Promise<void> {
     return this.enqueue(() => this.load());
   }
@@ -89,8 +98,9 @@ export class Conversation {
       if (message.attempt || !this.state) await this.load();
       const landed = this.findLanded(message);
       if (landed) return landed;
-      message.attempt ??= { bodies: new Set(), known: new Set(this.threads.flatMap(({ comments }) => comments.map(({ id }) => id))) };
+      message.attempt ??= { bodies: new Set(), targets: new Set(), known: new Set(this.threads.flatMap(({ comments }) => comments.map(({ id }) => id))) };
       message.attempt.bodies.add(normalize(message.body));
+      message.attempt.targets.add(message.target);
       try {
         return await (draft ? this.sendDraft(message) : this.publish(message));
       } catch (error) {
@@ -117,12 +127,13 @@ export class Conversation {
     return this.enqueue(async () => {
       const landed = await this.findSubmitted(review);
       if (landed) return landed;
+      if (review.reviewedSha !== this.pullRequest.headSha) throw new ReviewChangedError();
       const state = await this.confirmUnchanged(review.basis);
       const { event, body } = review;
       review.attempt ??= {
         tried: [], known: new Set((await this.api.getSubmittedReviews(this.pullRequest, state.viewer)).map(({ id }) => id)),
       };
-      review.attempt.tried.push({ event, body, pendingId: state.pending?.id });
+      review.attempt.tried.push({ event, body, commitSha: this.pullRequest.headSha, pendingId: state.pending?.id });
       try {
         return await (state.pending
           ? this.api.submitPendingReview(state.pending.id, event, body)
@@ -174,7 +185,7 @@ export class Conversation {
     const same = (review: SubmittedReview, tried: { event: ReviewEvent; body: string }) =>
       [submittedStates[tried.event], 'DISMISSED'].includes(review.state) && normalize(review.body) === normalize(tried.body);
     const landed = reviews.find((review) => !attempt.known.has(review.id) && attempt.tried.some((tried) =>
-      tried.pendingId ? review.id === tried.pendingId : review.commitSha === this.pullRequest.headSha && same(review, tried)));
+      tried.pendingId ? review.id === tried.pendingId : review.commitSha === tried.commitSha && same(review, tried)));
     if (!landed || same(landed, { event, body })) return landed;
     attempt.known.add(landed.id);
     await this.load().catch(() => undefined);
@@ -200,20 +211,20 @@ export class Conversation {
       if (commentId) return commentId;
       throw new CommentError('GitHub started the review without this comment. Try again to add it.');
     }
-    if (state.headSha !== headSha) {
+    if (state.headSha !== headSha || this.outdated) {
       throw new CommentError(
-        'This pull request has new commits, and GitHub would place this draft on the latest one instead of the version shown here.',
+        'This pull request has new commits, and GitHub would place this draft on the latest one instead of the version shown here. Update the review first.',
       );
     }
     const review = state.pending ?? (await this.api.startReview(state.pullRequestId, headSha));
     return this.api.addThread(review.id, target, body);
   }
 
-  private findLanded({ target, body, attempt }: OutgoingComment): string | undefined {
+  private findLanded({ body, attempt }: OutgoingComment): string | undefined {
     if (!attempt) return undefined;
-    const candidates = 'threadId' in target
+    const candidates = [...attempt.targets].flatMap((target) => 'threadId' in target
       ? this.threads.filter(({ id }) => id === target.threadId).flatMap(({ comments }) => comments)
-      : this.threads.filter((thread) => isAt(thread, target)).flatMap(({ comments }) => comments.slice(0, 1));
+      : this.threads.filter((thread) => isAt(thread, target)).flatMap(({ comments }) => comments.slice(0, 1)));
     const landed = candidates.find((comment) => comment.mine && !attempt.known.has(comment.id) && attempt.bodies.has(normalize(comment.body)));
     if (!landed || normalize(landed.body) === normalize(body)) return landed?.id;
     attempt.known.add(landed.id);

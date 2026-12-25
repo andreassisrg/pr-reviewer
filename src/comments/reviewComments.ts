@@ -1,10 +1,13 @@
 import * as vscode from 'vscode';
 import type { Lines, ReviewComment, ReviewThread } from '../github/reviews';
+import type { PullRequest } from '../github/client';
+import { shaOf } from '../review/checkout';
 import type { DiffView } from '../review/diffView';
 import type { ReviewSession } from '../review/session';
 import { pairOf, type FilePair, type Side } from '../review/sideMap';
 import { CommentError, type Conversation, type OutgoingComment, type Target } from './conversation';
 import { insideOneHunk, readHunks, type Hunks } from './hunks';
+import { findMovedLines } from './movedLines';
 import { placeThread } from './placement';
 
 /** Text GitHub did not confirm. It stays in an editor inside its thread until it is sent or discarded. */
@@ -35,12 +38,22 @@ export class ReviewComments {
   private readonly unsent = new Map<vscode.CommentThread, UnsentComment[]>();
   private readonly resolved = new Map<string, boolean>();
   private readonly hunks = new Map<string, Promise<Hunks>>();
+  private readonly sending = new Set<Promise<void>>();
+  /** Set while the files change. Holds the threads that were written in meanwhile, whose lines are uncertain. */
+  private held: Set<vscode.CommentThread> | undefined;
+  /** Texts that need a new place before they are sent. */
+  private readonly moved = new WeakSet<OutgoingComment>();
 
   constructor(
     private readonly session: ReviewSession, private readonly view: DiffView,
     private readonly conversation: Conversation, private readonly report: Report,
   ) {
     this.controller.options = { prompt: 'Add a comment', placeHolder: 'Leave a comment' };
+    this.offerRanges();
+  }
+
+  /** Setting it again makes VS Code ask again. */
+  private offerRanges(): void {
     this.controller.commentingRangeProvider = { provideCommentingRanges: (document) => this.commentingRanges(document.uri) };
   }
 
@@ -69,8 +82,72 @@ export class ReviewComments {
     try {
       await this.conversation.reload();
     } catch (error) {
+      this.render();
       this.report(error, () => void this.refresh());
     }
+  }
+
+  /** Changes the files under review while no comment is on its way. What is written meanwhile is kept, not sent. */
+  async whileHeld(work: () => Promise<void>): Promise<void> {
+    this.held = new Set();
+    try {
+      await Promise.allSettled(this.sending);
+      await work();
+    } finally {
+      this.held = undefined;
+    }
+  }
+
+  /** Moves the texts that were not sent to where their lines are in the version now under review. */
+  async sessionChanged(previous: PullRequest, renames: Record<Side, Map<string, string>>): Promise<void> {
+    this.hunks.clear();
+    this.offerRanges();
+    const done = new Set<vscode.CommentThread>();
+    for (let next; (next = [...this.unsent.keys()].find((thread) => !done.has(thread))); ) {
+      // The others are placed again with everything else from GitHub.
+      const placed = this.isOnGitHub(next) ? next : await this.relocate(next, previous, renames);
+      done.add(next).add(placed);
+      for (const { message } of this.unsent.get(placed) ?? []) this.moved.add(message);
+    }
+  }
+
+  private async relocate(
+    thread: vscode.CommentThread, previous: PullRequest, renames: Record<Side, Map<string, string>>,
+  ): Promise<vscode.CommentThread> {
+    const found = this.view.locate(thread.uri);
+    if (!found) return thread;
+    const { side } = found;
+    const [from, to] = [shaOf(previous, side), shaOf(this.session.pullRequest, side)];
+    if (from === to) return thread;
+    const path = renames[side].get(found.path) ?? found.path;
+    const exists = await this.view.exists({ side, path });
+    let range: vscode.Range | undefined;
+    if (exists && thread.range && !this.held?.has(thread)) {
+      const lines = { start: thread.range.start.line + 1, end: thread.range.end.line + 1 };
+      const moved = await findMovedLines(this.session.root, `${from}:${found.path}`, `${to}:${path}`, lines).catch(() => undefined);
+      range = moved && toRange(moved);
+    }
+    const lost = thread.range !== undefined && range === undefined;
+    const uri = this.view.uri(side, exists ? this.view.map.pair({ side, path }) : { base: undefined, head: undefined }, path);
+    const placed = uri.toString() === thread.uri.toString() ? thread : this.move(thread, uri);
+    placed.range = range;
+    if (lost) placed.label = exists ? 'Not sent · Its lines changed, so it is now about the whole file' : 'Not sent · Its file was removed';
+    return placed;
+  }
+
+  /** VS Code cannot move a thread to another file, so another thread takes over its contents. */
+  private move(thread: vscode.CommentThread, uri: vscode.Uri): vscode.CommentThread {
+    const next = this.controller.createCommentThread(uri, thread.range as vscode.Range, []);
+    const texts = (this.unsent.get(thread) ?? []).map(({ message, mode }) => this.unsentComment(next, message, mode));
+    this.unsent.delete(thread);
+    if (texts.length > 0) this.unsent.set(next, texts);
+    for (const shown of [this.threads, this.sent]) for (const [id, known] of shown) if (known === thread) shown.set(id, next);
+    next.comments = [...thread.comments.filter((comment) => !(comment instanceof UnsentComment)), ...texts];
+    next.canReply = thread.canReply;
+    next.label = thread.label;
+    next.collapsibleState = thread.collapsibleState;
+    thread.dispose();
+    return next;
   }
 
   async commentingRanges(uri: vscode.Uri): Promise<vscode.CommentingRanges | undefined> {
@@ -115,7 +192,13 @@ export class ReviewComments {
     return { path, side, lines };
   }
 
-  private async send(input: vscode.CommentReply | UnsentComment, draft: boolean): Promise<void> {
+  private send(input: vscode.CommentReply | UnsentComment, draft: boolean): Promise<void> {
+    const sending = this.deliver(input, draft).finally(() => this.sending.delete(sending));
+    this.sending.add(sending);
+    return sending;
+  }
+
+  private async deliver(input: vscode.CommentReply | UnsentComment, draft: boolean): Promise<void> {
     const { thread } = input;
     const retried = input instanceof UnsentComment ? input : undefined;
     const body = 'text' in input ? input.text : input.body;
@@ -124,11 +207,18 @@ export class ReviewComments {
     // Placeholder target: replaced below, where a problem with it also keeps the text.
     const message: OutgoingComment = retried?.message ?? { target: { threadId: '' }, body };
     message.body = body;
+    if (this.held) {
+      if (!this.unsent.has(thread)) this.held.add(thread);
+      this.replaceUnsent(thread, retried, this.unsentComment(thread, message, vscode.CommentMode.Editing));
+      this.report(new CommentError('The review is being updated. Your text was kept: send it again when the update ends.'));
+      return;
+    }
     const sending = retried && this.unsentComment(thread, message, vscode.CommentMode.Preview);
     if (retried && sending) this.replaceUnsent(thread, retried, sending);
     try {
       // A comment that was already tried keeps its target, which is how it is recognized on GitHub.
-      if (!message.attempt) message.target = await this.targetOf(thread);
+      if (!message.attempt || this.moved.has(message)) message.target = await this.targetOf(thread);
+      this.moved.delete(message);
       const id = await this.conversation.send(message, draft);
       this.sent.set(id, thread);
       this.replaceUnsent(thread, sending, undefined);
@@ -208,9 +298,14 @@ export class ReviewComments {
     const range = lines && toRange(lines);
 
     let shown = this.threads.get(thread.id) ?? thread.comments.map(({ id }) => this.sent.get(id)).find((local) => local !== undefined);
-    if (shown && shown.uri.toString() !== uri.toString() && !this.unsent.has(shown)) {
-      shown.dispose();
-      shown = undefined;
+    if (shown && shown.uri.toString() !== uri.toString()) {
+      const texts = this.unsent.get(shown);
+      if (!texts) {
+        shown.dispose();
+        shown = undefined;
+      } else if (texts.every(({ mode }) => mode === vscode.CommentMode.Editing)) {
+        shown = this.move(shown, uri);
+      }
     }
     if (!shown) {
       // Without a range VS Code shows the thread at the top of the file. Its types do not say so here.

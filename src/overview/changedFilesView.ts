@@ -19,8 +19,10 @@ const looks: Record<ChangedFile['status'], { badge: string; label: string; color
 export class ChangedFilesView implements vscode.TreeDataProvider<FileTreeNode>, vscode.FileDecorationProvider {
   /** The changed file on screen. */
   current: ChangedFile | undefined;
-  private readonly roots: FileTreeNode[];
-  private readonly files: ChangedFile[];
+  private readonly changed = new vscode.EventEmitter<void>();
+  readonly onDidChangeTreeData = this.changed.event;
+  private roots: FileTreeNode[] = [];
+  private files: ChangedFile[] = [];
   private readonly parents = new Map<FileTreeNode, FileTreeNode>();
   private readonly nodes = new Map<ChangedFile, FileTreeNode>();
   private last: ChangedFile | undefined;
@@ -28,6 +30,21 @@ export class ChangedFilesView implements vscode.TreeDataProvider<FileTreeNode>, 
   private tree?: vscode.TreeView<FileTreeNode>;
 
   constructor(files: readonly ChangedFile[], private readonly view: DiffView) {
+    this.setFiles(files);
+  }
+
+  /** Shows the files of another version of the pull request. */
+  update(files: readonly ChangedFile[]): void {
+    this.setFiles(files);
+    this.changed.fire();
+    if (this.tree) this.tree.description = String(this.files.length);
+    this.current = this.last = this.opened = undefined;
+    this.follow();
+  }
+
+  private setFiles(files: readonly ChangedFile[]): void {
+    this.parents.clear();
+    this.nodes.clear();
     this.roots = buildFileTree(files);
     this.files = filesInOrder(this.roots);
     const visit = (node: FileTreeNode) => {

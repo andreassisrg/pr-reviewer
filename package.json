@@ -127,6 +127,29 @@
         "command": "prReviewer.discardReview",
         "title": "Discard Pending Review...",
         "category": "PR Reviewer"
+      },
+      {
+        "command": "prReviewer.updateReview",
+        "title": "Update Review",
+        "category": "PR Reviewer",
+        "icon": "$(sync)"
+      },
+      {
+        "command": "prReviewer.finishReview",
+        "title": "Finish Review",
+        "category": "PR Reviewer",
+        "icon": "$(trash)"
+      },
+      {
+        "command": "prReviewer.openStoredReview",
+        "title": "Open Review",
+        "category": "PR Reviewer"
+      },
+      {
+        "command": "prReviewer.cleanUpReviews",
+        "title": "Clean Up Reviews of Closed Pull Requests...",
+        "category": "PR Reviewer",
+        "icon": "$(clear-all)"
       }
     ],
     "viewsContainers": {
@@ -157,6 +180,12 @@
           "name": "Changed Files",
           "icon": "$(files)",
           "when": "prReviewer.reviewWindow"
+        },
+        {
+          "id": "prReviewer.storedReviews",
+          "name": "Reviews on This Computer",
+          "icon": "$(archive)",
+          "when": "!prReviewer.reviewWindow && prReviewer.hasStoredReviews"
         }
       ]
     },
@@ -202,6 +231,16 @@
         {
           "command": "prReviewer.submitReview",
           "when": "(view == workbench.panel.comments || view == prReviewer.overview) && prReviewer.reviewWindow",
+          "group": "navigation"
+        },
+        {
+          "command": "prReviewer.updateReview",
+          "when": "view == prReviewer.overview",
+          "group": "navigation@2"
+        },
+        {
+          "command": "prReviewer.cleanUpReviews",
+          "when": "view == prReviewer.storedReviews",
           "group": "navigation"
         }
       ],
@@ -269,6 +308,18 @@
         {
           "command": "prReviewer.discardReview",
           "when": "prReviewer.reviewWindow && prReviewer.pendingReview"
+        },
+        {
+          "command": "prReviewer.updateReview",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.openStoredReview",
+          "when": "false"
+        },
+        {
+          "command": "prReviewer.cleanUpReviews",
+          "when": "!prReviewer.reviewWindow"
         }
       ],
       "comments/commentThread/context": [
@@ -327,6 +378,13 @@
           "command": "prReviewer.submitReview",
           "when": "isInDiffEditor && prReviewer.reviewWindow",
           "group": "navigation"
+        }
+      ],
+      "view/item/context": [
+        {
+          "command": "prReviewer.finishReview",
+          "when": "view == prReviewer.storedReviews && viewItem == storedReview",
+          "group": "inline"
         }
       ]
     },

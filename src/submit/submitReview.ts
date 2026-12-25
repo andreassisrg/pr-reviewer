@@ -46,6 +46,11 @@ export class SubmitReview implements FormHandler {
     return this.status.text;
   }
 
+  /** Whether the summary has text that is not on GitHub. */
+  get hasUnsavedSummary(): boolean {
+    return this.input.summary.trim() !== '' && this.input.summary !== this.saved;
+  }
+
   state(): FormState {
     const { current } = this.conversation;
     return {
@@ -67,6 +72,7 @@ export class SubmitReview implements FormHandler {
     const { current } = this.conversation;
     if (this.busy || !current) return;
     const { event, summary } = this.input;
+    const reviewedSha = this.pull.headSha;
     // Trying the same again may find that it had arrived, and then the drafts are no longer pending.
     const last = this.outgoing?.attempt?.tried.at(-1);
     const again = last?.event === event && last.body === summary;
@@ -74,7 +80,7 @@ export class SubmitReview implements FormHandler {
     if (this.error) return this.form.update();
     await this.whileBusy(async () => {
       if (!(await this.confirmed(event, current))) return;
-      this.outgoing = Object.assign(this.outgoing ?? {}, { event, body: summary, basis: current });
+      this.outgoing = Object.assign(this.outgoing ?? {}, { event, body: summary, basis: current, reviewedSha });
       const review = await this.conversation.submit(this.outgoing);
       this.outgoing = undefined;
       this.input = { event: 'COMMENT', summary: '' };

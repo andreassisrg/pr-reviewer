@@ -78,6 +78,44 @@ export function createFixture(): Fixture {
   return { root, remote, clone, baseSha, headSha };
 }
 
+export type Push = Pick<Fixture, 'headSha' | 'baseSha'>;
+
+const added = (count: number) => '// added\n'.repeat(count);
+/** The lines that each version adds above `modern` in the pull request and `legacy` in the base. */
+export const shifted = { push: 5, forcePush: 9 };
+
+/** More commits on top of the pull request: one file moves down and is renamed, others appear and disappear. */
+export function push({ remote, headSha, baseSha }: Fixture): Push {
+  git(remote, 'checkout', '-q', '--detach', headSha);
+  git(remote, 'mv', 'src/modern.ts', 'src/latest.ts');
+  git(remote, 'rm', '-q', 'src/after.ts');
+  write(remote, {
+    'src/latest.ts': added(shifted.push) + padding.replaceAll('padding', 'filler') + 'export function modern() {\n  return "newer";\n}\n',
+    'src/main.ts': '// Second push\nimport { shared } from "./shared";\nimport { modern } from "./latest";\nexport const value = [shared(), modern()];\n',
+    'src/extra.ts': 'export const extra = 1;\n',
+  });
+  return { headSha: commitAll(remote, 'second push'), baseSha };
+}
+
+/** The pull request rewritten on top of a newer `main`, so that both sides change. */
+export function forcePush({ remote, headSha }: Fixture): Push {
+  git(remote, 'checkout', '-q', '--detach', 'main');
+  write(remote, { 'src/legacy.ts': added(shifted.forcePush) + padding + 'export function legacy() {\n  return "older";\n}\n' });
+  const baseSha = commitAll(remote, 'main changed too');
+  git(remote, 'checkout', '-q', headSha, '--', 'src/modern.ts', 'src/main.ts');
+  git(remote, 'rm', '-q', 'src/legacy.ts');
+  write(remote, { 'src/modern.ts': added(shifted.forcePush) + padding.replaceAll('padding', 'filler') + 'export function modern() {\n  return "rewritten";\n}\n' });
+  return { headSha: commitAll(remote, 'rewritten'), baseSha };
+}
+
+function commitAll(remote: string, message: string): string {
+  git(remote, 'add', '-A');
+  git(remote, 'commit', '-qm', message);
+  const sha = git(remote, 'rev-parse', 'HEAD');
+  git(remote, 'checkout', '-q', 'main');
+  return sha;
+}
+
 export function removeFixture(fixture: Fixture): void {
   rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
 }

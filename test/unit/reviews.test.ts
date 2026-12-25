@@ -231,7 +231,7 @@ describe('Conversation', () => {
   const start = () => {
     const github = new FakeGitHub();
     const pullRequest = { ...pull, title: '', author: 'someone', url: '', headSha, mergeBaseSha: 'a'.repeat(40) };
-    return { github, conversation: new Conversation(github, pullRequest) };
+    return { github, pullRequest, conversation: new Conversation(github, pullRequest) };
   };
   const outgoing = (target: OutgoingComment['target'], body = 'text'): OutgoingComment => ({ target, body });
 
@@ -322,11 +322,36 @@ describe('Conversation', () => {
     expect(github.bodies).toEqual(['pinned']);
   });
 
+  it('does not add a draft when the base it is compared with moved', async () => {
+    const { github, conversation } = start();
+    github.pending = { id: 'site', commitSha: headSha };
+    conversation.outdated = true;
+    await expect(conversation.send(outgoing(line), true)).rejects.toThrow(/new commits/);
+    conversation.outdated = false;
+    await conversation.send(outgoing(line), true);
+    expect(github.bodies).toEqual(['text']);
+  });
+
+  it('recognizes a comment sent before an update by the place it had then', async () => {
+    const { github, conversation, pullRequest } = start();
+    const { getReview } = github;
+    await conversation.reload();
+    github.failNext = 'after';
+    github.getReview = () => Promise.reject(new GitHubError('offline'));
+    const message = outgoing(line);
+    await expect(conversation.send(message, false)).rejects.toThrow();
+    github.getReview = getReview;
+    pullRequest.headSha = github.headSha = 'c'.repeat(40);
+    message.target = { path: 'moved.txt', side: 'LEFT', lines: { start: 20, end: 21 } };
+    await conversation.send(message, false);
+    expect(github.bodies).toEqual(['text']);
+  });
+
   describe('submitting', () => {
     const decide = async (conversation: Conversation, event: ReviewEvent = 'APPROVE', body = 'fine'): Promise<OutgoingReview> => {
       await conversation.reload();
       if (!conversation.current) throw new Error('not loaded');
-      return { event, body, basis: conversation.current };
+      return { event, body, basis: conversation.current, reviewedSha: headSha };
     };
 
     it('submits the pending review started on the website, with its drafts', async () => {
@@ -384,6 +409,20 @@ describe('Conversation', () => {
       const found = await conversation.submit(review);
       expect(found.id).not.toBe('older');
       expect(github.reviews).toHaveLength(2);
+    });
+
+    it('sends nothing decided on another version, except to recognize what had arrived', async () => {
+      const { github, conversation, pullRequest } = start();
+      const [review, other] = [await decide(conversation), await decide(conversation, 'COMMENT')];
+      const { submitNewReview } = github;
+      github.submitNewReview = (...args) => { const result = submitNewReview(...args); github.offline = true; return result; };
+      github.failNext = 'after';
+      await expect(conversation.submit(review)).rejects.toThrow();
+      github.offline = false;
+      pullRequest.headSha = github.headSha = 'c'.repeat(40);
+      await expect(conversation.submit(other)).rejects.toThrow(/nothing was done/);
+      expect(await conversation.submit(review)).toMatchObject({ state: 'APPROVED', commitSha: headSha });
+      expect(github.reviews).toHaveLength(1);
     });
 
     it('tries again after a failure that did not reach GitHub', async () => {

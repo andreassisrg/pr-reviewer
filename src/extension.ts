@@ -3,13 +3,16 @@ import { createEnvironment } from './environment';
 import { signInAgain } from './github/auth';
 import { GitHubClient, GitHubError } from './github/client';
 import { registerPullRequestList, type PullRequestList } from './list/pullRequestList';
+import { StoredReviews } from './list/storedReviews';
 import { redact } from './redact';
 import { openPullRequest, type RepositoryChoice } from './review/openPullRequest';
 import { startReviewWindow, type ReviewWindow } from './review/reviewWindow';
 import { SessionStore } from './review/session';
 
 /** What automated tests can reach, because VS Code offers them no way to see or click it. */
-type TestApi = { pullRequests: PullRequestList } | ReviewWindow;
+type TestApi = { pullRequests: PullRequestList; storedReviews: StoredReviews } | ReviewWindow;
+
+let closing: (() => Promise<void>) | undefined;
 
 export async function activate(context: vscode.ExtensionContext): Promise<TestApi | undefined> {
   const log = vscode.window.createOutputChannel('PR Reviewer', { log: true });
@@ -36,15 +39,26 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
   );
 
   const workspaceFile = vscode.workspace.workspaceFile;
-  const session = workspaceFile?.scheme === 'file' ? await store.fromWorkspaceFile(workspaceFile.fsPath) : undefined;
-  await vscode.commands.executeCommand('setContext', 'prReviewer.reviewWindow', session !== undefined);
-  if (session) {
-    const review = await startReviewWindow(context, session, environment, client, log, report);
+  const found = workspaceFile?.scheme === 'file' ? await store.fromWorkspaceFile(workspaceFile.fsPath) : undefined;
+  const entered = found && (await store.enter(found));
+  await vscode.commands.executeCommand('setContext', 'prReviewer.reviewWindow', entered !== undefined);
+  if (entered) {
+    const { session, lease, problem } = entered;
+    closing = () => lease.release();
+    if (problem) report(problem);
+    const review = await startReviewWindow(context, session, store, lease, environment, client, log, report);
+    closing = () => review.finish.closed();
     return context.extensionMode === vscode.ExtensionMode.Test ? review : undefined;
   }
   const { list, disposable } = registerPullRequestList(environment, log);
-  context.subscriptions.push(disposable);
-  return context.extensionMode === vscode.ExtensionMode.Test ? { pullRequests: list } : undefined;
+  const storedReviews = new StoredReviews(store, environment, client, log, report);
+  context.subscriptions.push(disposable, storedReviews.register());
+  return context.extensionMode === vscode.ExtensionMode.Test ? { pullRequests: list, storedReviews } : undefined;
+}
+
+/** VS Code waits a few seconds for this when a window closes. */
+export async function deactivate(): Promise<void> {
+  await closing?.();
 }
 
 async function reportError(error: unknown, message: string, log: vscode.LogOutputChannel, retry?: () => void): Promise<void> {

@@ -1,5 +1,6 @@
-import { readFile, stat, writeFile } from 'node:fs/promises';
+import { readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { git } from '../git/git';
 import type { ReviewSession } from '../review/session';
 import type { Side } from '../review/sideMap';
 import { installCommands, venvExecutable, type Command } from './commands';
@@ -37,6 +38,9 @@ export class Dependencies {
       for (const root of await findPackageRoots(worktree)) {
         const wanted = await fingerprint(worktree, root);
         const isInstalled = installed[key(side, root)] === (wanted ?? '');
+        if (root.language === 'javascript' && !isInstalled && installed[key(side, root)] !== undefined) {
+          await this.uninstall(root, worktree);
+        }
         const isShared = wanted !== undefined && wanted === (await fingerprint(this.session.clonePath, root));
         const available = root.language === 'javascript'
           ? await this.provideNodeModules(root, worktree, isInstalled, isShared ? wanted : undefined, state)
@@ -80,6 +84,15 @@ export class Dependencies {
       if (result !== 'missing') available = true;
     }
     return available;
+  }
+
+  /** Removes packages that were installed in the review for another lockfile. */
+  private async uninstall({ packages }: PackageRoot, worktree: string): Promise<void> {
+    for (const dir of packages) {
+      const parent = await resolveInside(worktree, dir);
+      if (!parent || (await git(['ls-files', '-z', '--', 'node_modules'], { cwd: parent }))) continue;
+      await rm(join(parent, 'node_modules'), { recursive: true, force: true });
+    }
   }
 
   private async provideInterpreter(

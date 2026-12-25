@@ -1,4 +1,4 @@
-import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../git/git';
 import type { Side } from '../review/sideMap';
@@ -30,6 +30,13 @@ export async function separateMavenProjects(worktree: string, side: Side, signal
     : { 'files.exclude': { [folderInfo ? settingsPath : '.vscode']: true } };
   await mkdir(folder, { recursive: true });
   await writeFile(file, JSON.stringify({ ...own, ...hidden, [template]: `${name}-${side}` }, null, 2));
+}
+
+/** Removes the settings of the review. Checking out the version again brings back the ones of the repository. */
+export async function removeSettings(worktree: string): Promise<void> {
+  // Without a settings folder there is nothing to remove, and a folder with other files stays.
+  await rm(join(worktree, settingsPath), { force: true }).catch(() => undefined);
+  await rmdir(join(worktree, '.vscode')).catch(() => undefined);
 }
 
 /** Reads JSON with comments and trailing commas. Returns nothing when even that fails. */

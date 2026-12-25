@@ -2,15 +2,17 @@ import * as assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import * as vscode from 'vscode';
 import type { ListNode, PullRequestList } from '../../../src/list/pullRequestList';
+import type { StoredReviews } from '../../../src/list/storedReviews';
 import type { ReviewSession } from '../../../src/review/session';
 
 describe('the pull request list', () => {
   let list: PullRequestList;
+  let stored: StoredReviews;
 
   before(async () => {
-    const extension = vscode.extensions.getExtension<{ pullRequests: PullRequestList }>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<{ pullRequests: PullRequestList; storedReviews: StoredReviews }>('andreassisrg.pr-reviewer');
     assert.ok(extension);
-    list = (await extension.activate()).pullRequests;
+    ({ pullRequests: list, storedReviews: stored } = await extension.activate());
   });
 
   const answer = async (mode: string) => {
@@ -86,6 +88,50 @@ describe('the pull request list', () => {
     const session = await vscode.commands.executeCommand<ReviewSession | undefined>(command.command, ...(command.arguments ?? []) as unknown[]);
     assert.equal(session?.pullRequest.number, 7);
     assert.equal(session.pullRequest.repo, 'demo');
+  });
+
+  it('lists the reviews on this computer with their size', async () => {
+    const [review, ...others] = await stored.getChildren();
+    assert.ok(review);
+    assert.equal(others.length, 0);
+    const item = await stored.getTreeItem(review);
+    assert.equal(item.label, '#7 Modernize');
+    assert.equal(item.description, '1 MB · octo/demo');
+    assert.equal(item.contextValue, 'storedReview');
+  });
+
+  it('offers to clean up only reviews of pull requests that ended, and removes what is chosen', async () => {
+    const offered: string[][] = [];
+    let accept = false;
+    stored.choose = (items) => {
+      offered.push(items.map(({ label, description }) => `${label} | ${description}`));
+      return Promise.resolve(accept ? items : undefined);
+    };
+    await vscode.commands.executeCommand('prReviewer.cleanUpReviews');
+    assert.deepEqual(offered, []);
+    await answer('closed');
+    await vscode.commands.executeCommand('prReviewer.cleanUpReviews');
+    assert.deepEqual(offered, [['#7 Modernize (octo/demo) | Closed · 1 MB']]);
+    assert.equal((await stored.getChildren()).length, 1);
+    accept = true;
+    await vscode.commands.executeCommand('prReviewer.cleanUpReviews');
+    assert.deepEqual(await stored.getChildren(), []);
+    await answer('ok');
+  });
+
+  it('finishes a review from its row, after a warning when GitHub cannot be asked about drafts', async () => {
+    await vscode.commands.executeCommand('prReviewer.openPullRequest', 7, { owner: 'octo', repo: 'demo', clonePath: git('rev-parse', '--show-toplevel').toString().trim() });
+    const [review] = await stored.getChildren();
+    assert.ok(review);
+    const asked: string[] = [];
+    let accept = false;
+    stored.confirm = (_number, detail) => { asked.push(detail); return Promise.resolve(accept); };
+    await vscode.commands.executeCommand('prReviewer.finishReview', review);
+    assert.match(asked[0] ?? '', /could not be asked/);
+    assert.equal((await stored.getChildren()).length, 1);
+    accept = true;
+    await vscode.commands.executeCommand('prReviewer.finishReview', review);
+    assert.deepEqual(await stored.getChildren(), []);
   });
 
   it('gives guidance when no folder has a GitHub repository', async () => {

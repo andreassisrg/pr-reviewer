@@ -15,7 +15,7 @@ export interface PackageRoot {
   packages: string[];
 }
 
-const javascriptLocks = ['pnpm-lock.yaml', 'yarn.lock', 'npm-shrinkwrap.json', 'package-lock.json'];
+export const javascriptLocks = ['pnpm-lock.yaml', 'yarn.lock', 'npm-shrinkwrap.json', 'package-lock.json'];
 const pythonLocks = ['uv.lock', 'poetry.lock', 'Pipfile.lock'];
 const requirements = /^requirements[\w.-]*\.txt$/;
 
