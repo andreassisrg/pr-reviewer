@@ -256,7 +256,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function describeSession(root: string, { clonePath, pullRequest, files, ambiguous }: StoredSession): ReviewSession {
+function describeSession(root: string, { clonePath, pullRequest, files, ambiguous = { base: [], head: [] } }: StoredSession): ReviewSession {
   return {
     root,
     basePath: join(root, 'base'),

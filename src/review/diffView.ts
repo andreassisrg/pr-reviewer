@@ -22,6 +22,8 @@ export class DiffView {
   private converting = false;
   /** A plain editor opened while another one was being turned into a diff. */
   private waiting: vscode.TextEditor | undefined;
+  /** Files of the review that are not on disk, although they should be. */
+  private readonly lost = new Set<string>();
   private readonly committedChanged = new vscode.EventEmitter<vscode.Uri>();
 
   constructor(private readonly session: ReviewSession) {
@@ -68,6 +70,7 @@ export class DiffView {
   async sessionChanged(renames: Record<Side, Map<string, string>>): Promise<void> {
     this.map = new SideMap(this.session.basePath, this.session.headPath, this.session.files);
     this.converted = undefined;
+    this.lost.clear();
     for (const { uri } of vscode.workspace.textDocuments) if (uri.scheme === committedScheme) this.committedChanged.fire(uri);
     const focused = vscode.window.tabGroups.activeTabGroup.viewColumn;
     for (const { tabs, viewColumn, activeTab } of [...vscode.window.tabGroups.all]) {
@@ -163,7 +166,12 @@ export class DiffView {
   private async onDisk(pair: FilePair): Promise<FilePair> {
     const [base, head] = await Promise.all((['base', 'head'] as const).map(async (side) => {
       const uri = this.uri(side, pair);
-      return uri.scheme !== 'file' || (await stat(uri.fsPath).then(() => true, () => false)) ? pair[side] : undefined;
+      const path = pair[side];
+      if (path === undefined || uri.scheme !== 'file' || (await stat(uri.fsPath).then(() => true, () => false))) return path;
+      if (!(await this.exists({ side, path }))) return undefined;
+      // Hiding a file that the commit has could hide a change.
+      this.lost.add(`${side}/${path}`);
+      return path;
     }));
     return base === undefined && head === undefined ? pair : { base, head };
   }
@@ -171,7 +179,7 @@ export class DiffView {
   /** The document of one side of the diff, or an empty one named after `fallback` when that side has no file. */
   uri(side: Side, pair: FilePair, fallback = pair.base ?? pair.head): vscode.Uri {
     const path = pair[side];
-    if (path !== undefined && (isExtendedByReview(path) || this.session.ambiguous[side].includes(path))) return vscode.Uri.from({ scheme: committedScheme, path: `/${side}/${path}` });
+    if (path !== undefined && (isExtendedByReview(path) || this.session.ambiguous[side].includes(path) || this.lost.has(`${side}/${path}`))) return vscode.Uri.from({ scheme: committedScheme, path: `/${side}/${path}` });
     if (path !== undefined) return vscode.Uri.file(join(side === 'base' ? this.session.basePath : this.session.headPath, path));
     return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${fallback}` });
   }

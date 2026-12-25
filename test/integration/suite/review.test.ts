@@ -1,5 +1,5 @@
 import * as assert from 'node:assert/strict';
-import { rmSync, writeFileSync } from 'node:fs';
+import { renameSync, rmSync, writeFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { committedSettings } from '../../fixtures';
 import { pause } from '../view';
@@ -41,6 +41,22 @@ describe('the review window', () => {
       assert.equal(input.original.scheme, 'pr-reviewer-empty');
     } finally {
       rmSync(file.fsPath);
+    }
+  });
+
+  it('shows a file that is missing on disk as committed, not as deleted', async () => {
+    const file = vscode.Uri.joinPath(folder('PR #7'), 'src/shared.ts').fsPath;
+    renameSync(file, `${file}.away`);
+    try {
+      await vscode.window.showTextDocument(vscode.Uri.joinPath(folder('Base'), 'src/shared.ts'));
+      const input = await until('the diff', () => {
+        const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        return active instanceof vscode.TabInputTextDiff && active.original.path.endsWith('shared.ts') ? active : undefined;
+      });
+      assert.equal(input.modified.scheme, 'pr-reviewer-committed');
+    } finally {
+      renameSync(`${file}.away`, file);
+      await vscode.commands.executeCommand('workbench.action.closeAllEditors');
     }
   });
 

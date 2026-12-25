@@ -17,6 +17,15 @@ export const reviewSettings = {
   'diffEditor.ignoreTrimWhitespace': false,
 };
 
+/**
+ * The settings of a repository that help code navigation. Nothing else is taken over: many settings change what the
+ * reviewer sees, and there are several ways to write each one.
+ */
+const accepted = [
+  template, 'files.associations', 'go.buildTags', 'java.import.exclusions', 'java.project.referencedLibraries',
+  'java.project.sourcePaths', 'python.analysis.exclude', 'python.analysis.extraPaths', 'python.analysis.include',
+];
+
 /** Whether the file on disk may differ from the one the repository tracks. File systems may ignore case. */
 export function isExtendedByReview(path: string): boolean {
   return path.toLowerCase() === settingsPath;
@@ -34,12 +43,12 @@ export async function applySettings(worktree: string, side: Side): Promise<void>
   const [folderInfo, fileInfo] = await Promise.all([folder, file].map((path) => stat(path).catch(() => undefined)));
   if ((folderInfo && !folderInfo.isDirectory()) || (fileInfo && !fileInfo.isFile())) return;
 
-  // VS Code may still understand part of a file that cannot be read here, so that one is replaced.
-  const own = (fileInfo && parseSettings(await readFile(file, 'utf8'))) ?? {};
+  const tracked = (fileInfo && parseSettings(await readFile(file, 'utf8'))) ?? {};
+  const own = Object.fromEntries(Object.entries(tracked).filter(([name]) => accepted.includes(name)));
   const isMaven = (await git(['ls-files', '-z', '--', ':(glob)**/pom.xml'], { cwd: worktree })) !== '';
   const name = typeof own[template] === 'string' && own[template] ? own[template] : '[groupId]-[artifactId]';
   const hidden = fileInfo
-    ? { 'search.exclude': { ...(own['search.exclude'] as object | undefined), [settingsPath]: true } }
+    ? { 'search.exclude': { [settingsPath]: true } }
     : { 'files.exclude': { [folderInfo ? settingsPath : '.vscode']: true } };
   await mkdir(folder, { recursive: true });
   await writeFile(file, JSON.stringify({ ...own, ...hidden, ...reviewSettings, ...(isMaven && { [template]: `${name}-${side}` }) }, null, 2));

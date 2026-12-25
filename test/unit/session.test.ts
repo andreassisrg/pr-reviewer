@@ -295,11 +295,12 @@ describe('keeping both Maven projects apart', () => {
   it.each([
     ['disagree', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true }'],
     ['cannot be read here, but maybe by VS Code', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true, oops'],
+    ['are nested', '{ "files.readonlyInclude": {}, "files": { "readonlyInclude": { "**": false } }, "[python]": { "diffEditor.ignoreTrimWhitespace": true } }'],
     ['are huge and broken', '{ "a": ' + '/*'.repeat(200_000)],
   ])('keeps the review read-only when the settings of a pull request %s', async (_name, text) => {
     const sha = commit({ '.vscode/settings.json': text });
     const { headPath } = await prepare(sha, sha);
-    expect(settings(headPath)).toMatchObject(reviewSettings);
+    expect(settings(headPath)).toEqual({ ...reviewSettings, 'search.exclude': { '.vscode/settings.json': true }, [template]: '[groupId]-[artifactId]-head' });
   });
 
   it('leaves a file in place of the settings folder alone', async () => {
@@ -321,12 +322,17 @@ describe('text from a pull request', () => {
   it('cannot become a link that runs a command, nor an image that reports the reader', () => {
     expect(withoutLinks('error: [Fix it](command:evil) and [b] (c)')).not.toMatch(/\]\(/);
     expect(withoutImages('![x](https://example.com/a.png) ![y][z]')).not.toContain('![');
+    expect(withoutImages('![x][y]\n\n[y]: https://example.com/a.png')).not.toContain('![');
+    expect(withoutImages('`vec![1]`')).toBe('`vec![1]`');
     expect(redact('https://user:secret@example.com')).toBe('https://***@example.com');
   });
 
   it('may name files that only some disks tell apart', () => {
     expect(findAmbiguous(['src/Auth.ts', 'src/auth.ts', 'src/other.ts'])).toEqual(['src/Auth.ts', 'src/auth.ts']);
     expect(findAmbiguous(['caf\u00e9', 'cafe\u0301', 'cafe'])).toEqual(['caf\u00e9', 'cafe\u0301']);
+    expect(findAmbiguous(['src/Auth/x.ts', 'src/auth', 'src/b.ts'])).toEqual(['src/Auth/x.ts', 'src/auth']);
+    expect(findAmbiguous(['src/a.ts', 'src/b/a.ts', 'src.ts'])).toEqual([]);
+    expect(findAmbiguous(['\u00df', '\u1e9e'])).toHaveLength(2);
     expect(findAmbiguous(['\u212a.ts', 'k.ts', 'stra\u00dfe', 'STRASSE'])).toHaveLength(4);
   });
 });

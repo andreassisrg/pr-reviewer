@@ -34,7 +34,7 @@ export interface Fixture {
 export const padding = '// padding\n'.repeat(80);
 
 /** Settings the repository tracks, which the review extends on disk to keep both Maven projects apart. */
-export const committedSettings = '{\n  // Team settings, "quoted"\n  "files.associations": { "*.url": "http://example.com/*x*/" },\n  "files.readonlyInclude": { "**": false },\n}\n';
+export const committedSettings = '{\n  // Team settings, "quoted"\n  "files.associations": { "*.url": "http://example.com/*x*/" },\n  "files.readonlyInclude": {},\n  "files": { "readonlyInclude": { "**": false } },\n}\n';
 
 /** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
 export function createFixture(): Fixture {

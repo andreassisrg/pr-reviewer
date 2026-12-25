@@ -40,8 +40,8 @@ export async function readChangedFiles(run: SessionGit, { headSha, mergeBaseSha 
 }
 
 /**
- * Files whose names differ only in case or in how accents are written. The disks of macOS and Windows keep just one of
- * them, which would then be shown in place of the others.
+ * Files whose names differ only in case or in how accents are written, from another file or from a folder. The disks of
+ * macOS and Windows keep just one of them, which would then be shown in place of the others.
  */
 export async function readAmbiguousFiles(run: SessionGit, versions: Versions): Promise<Record<Side, string[]>> {
   if (process.platform !== 'darwin' && process.platform !== 'win32') return { base: [], head: [] };
@@ -51,14 +51,19 @@ export async function readAmbiguousFiles(run: SessionGit, versions: Versions): P
 }
 
 export function findAmbiguous(paths: readonly string[]): string[] {
-  const groups = new Map<string, string[]>();
-  for (const path of paths) {
-    const name = path.normalize('NFD').toUpperCase().toLowerCase().normalize('NFC');
-    const group = groups.get(name);
-    if (group) group.push(path);
-    else groups.set(name, [path]);
+  const fold = (path: string) => path.normalize('NFD').toLowerCase().toUpperCase().toLowerCase().normalize('NFC');
+  const files = new Map<string, number>();
+  const folders = new Set<string>();
+  const parentsOf = (name: string) => [...name.matchAll(/\//g)].map(({ index }) => name.slice(0, index));
+  const names = paths.map(fold);
+  for (const name of names) {
+    files.set(name, (files.get(name) ?? 0) + 1);
+    for (const folder of parentsOf(name)) folders.add(folder);
   }
-  return [...groups.values()].filter((group) => group.length > 1).flat();
+  return paths.filter((_path, index) => {
+    const name = names[index] ?? '';
+    return (files.get(name) ?? 0) > 1 || folders.has(name) || parentsOf(name).some((folder) => files.has(folder));
+  });
 }
 
 /** Where the files of one version went in another one. */

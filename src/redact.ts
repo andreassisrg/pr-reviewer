@@ -13,5 +13,7 @@ export function withoutLinks(text: string): string {
 
 /** An image would tell its server who reads a comment, and when, so it becomes a link. */
 export function withoutImages(markdown: string): string {
+  // Without either of these there can be no image, and code that merely looks like one stays as it was written.
+  if (!markdown.includes('](') && !markdown.includes(']:')) return markdown;
   return markdown.replaceAll('![', '!\u200b[');
 }
