@@ -60,7 +60,7 @@ describe('submitting a review, in a window that is not trusted', () => {
   });
   const open = async () => {
     await vscode.commands.executeCommand('prReviewer.submitReview');
-    return formWhere('the form', ({ notes, events }) => notes.length > 0 || events.length > 1);
+    return formWhere('the form', ({ busy }) => !busy); // Until its first data arrives, nothing can be submitted.
   };
   /** Uses the form the way a person does. Without a summary the text already there stays. */
   const send = (event: string, summary?: string) => inWebview(`

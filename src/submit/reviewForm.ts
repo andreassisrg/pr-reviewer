@@ -107,7 +107,7 @@ ${options}
   <label class="summary" for="summary">Summary</label>
   <textarea id="summary" aria-describedby="error"></textarea>
   <div id="error" role="alert"></div>
-  <button id="submit" type="submit">Submit Review</button>
+  <button id="submit" type="submit" disabled>Submit Review</button>
   <button id="discard" type="button">Discard Pending Review...</button>
 </form>
 <script nonce="${nonce}">
