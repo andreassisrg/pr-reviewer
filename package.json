@@ -10,6 +10,18 @@
     "type": "git",
     "url": "https://github.com/andreassisrg/pr-reviewer.git"
   },
+  "homepage": "https://github.com/andreassisrg/pr-reviewer#readme",
+  "bugs": {
+    "url": "https://github.com/andreassisrg/pr-reviewer/issues"
+  },
+  "icon": "media/icon.png",
+  "keywords": [
+    "github",
+    "pull request",
+    "code review",
+    "diff",
+    "go to definition"
+  ],
   "engines": {
     "vscode": "^1.148.0"
   },

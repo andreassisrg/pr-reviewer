@@ -1,0 +1,11 @@
+<!-- Source of icon.png. The README says how to convert it. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <rect x="8" y="8" width="240" height="240" rx="48" fill="#24292f"/>
+  <rect x="36" y="48" width="84" height="160" rx="14" fill="#e5534b"/>
+  <rect x="136" y="48" width="84" height="160" rx="14" fill="#2ea043"/>
+  <g fill="#ffffff">
+    <rect x="54" y="118" width="48" height="20" rx="6"/>
+    <rect x="154" y="118" width="48" height="20" rx="6"/>
+    <rect x="168" y="104" width="20" height="48" rx="6"/>
+  </g>
+</svg>
