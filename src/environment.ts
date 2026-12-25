@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import { githubCredentials } from './git/git';
 import { findGitHubToken, getGitHubToken, signInAgain } from './github/auth';
 import type { RepositoryId } from './github/remote';
+import { askAboutTrust } from './review/trust';
 
 /** Where the extension reaches GitHub. Replaced by a local server only in automated tests. */
 export interface Environment {
@@ -14,12 +15,14 @@ export interface Environment {
   fetchSource(repository: RepositoryId): Promise<{ fetchUrl: string; fetchEnv?: Record<string, string> }>;
   openWindow(workspaceFile: string): Promise<void>;
   closeWindow(): Promise<void>;
+  /** Asks whether to open a pull request in a window that VS Code trusts already. */
+  confirmTrusted(pullRequest: { number: number; author: string }): Promise<boolean>;
 }
 
 export function createEnvironment(context: vscode.ExtensionContext): Environment {
   const test = process.env['PR_REVIEWER_TEST'];
   if (context.extensionMode === vscode.ExtensionMode.Test && test) {
-    const { apiUrl, fetchUrl } = JSON.parse(test) as { apiUrl: string; fetchUrl: string };
+    const { apiUrl, fetchUrl, trust = true } = JSON.parse(test) as { apiUrl: string; fetchUrl: string; trust?: boolean };
     // Starts signed out, so tests can cover both states.
     let signedIn = false;
     const sessionChanged = new vscode.EventEmitter<void>();
@@ -39,6 +42,7 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
       fetchSource: () => Promise.resolve({ fetchUrl }),
       openWindow: () => Promise.resolve(),
       closeWindow: () => Promise.resolve(),
+      confirmTrusted: () => Promise.resolve(trust),
     };
   }
   return {
@@ -63,5 +67,6 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
     closeWindow: async () => {
       await vscode.commands.executeCommand('workbench.action.closeWindow');
     },
+    confirmTrusted: askAboutTrust,
   };
 }

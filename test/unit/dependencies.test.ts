@@ -9,7 +9,7 @@ import { Dependencies, type MissingDependencies } from '../../src/dependencies/d
 import { findPackageRoots } from '../../src/dependencies/packageRoots';
 import { runCommand, throughCmd } from '../../src/dependencies/runCommand';
 import { SessionStore, type ReviewSession } from '../../src/review/session';
-import { git, removeFixture, write, type Fixture } from '../fixtures';
+import { type Fixture, git, openSession, removeFixture, write } from '../fixtures';
 import { createMonorepo, linkFolder, monorepoRequest } from '../monorepo';
 
 let fixture: Fixture;
@@ -21,7 +21,7 @@ afterEach(() => {
   removeFixture(fixture);
 });
 
-const prepare = () => new SessionStore(join(fixture.root, 'sessions')).prepare(monorepoRequest(fixture));
+const prepare = () => openSession(new SessionStore(join(fixture.root, 'sessions')), monorepoRequest(fixture));
 
 /** Commits files on top of the pull request, which becomes its new head. */
 function changeHead(files: Record<string, string>): void {

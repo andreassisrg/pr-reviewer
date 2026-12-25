@@ -3,6 +3,7 @@ import { CommentError, type Conversation, type OutgoingReview } from '../comment
 import type { ReviewComments } from '../comments/reviewComments';
 import { GitHubError, type PullRequest } from '../github/client';
 import type { ReviewEvent, ReviewState, SubmittedReview } from '../github/reviews';
+import { ask, notify } from '../notify';
 import { ReviewForm, type FormHandler, type FormInput, type FormState } from './reviewForm';
 import { allowedEvents, describe, drafts, eventLabels, findProblem, warnings } from './rules';
 
@@ -96,17 +97,16 @@ export class SubmitReview implements FormHandler {
     await this.whileBusy(async () => {
       if (!(await this.reload(() => void this.discard()))) return;
       const { current } = this.conversation;
-      if (!current?.pending) return void vscode.window.showInformationMessage('You have no pending review on this pull request.');
+      if (!current?.pending) return void notify.info('You have no pending review on this pull request.');
       const { draftCount } = current.pending;
       const action = 'Delete Review';
-      const choice = await vscode.window.showWarningMessage(
+      const choice = await ask(
         `Delete your pending review with ${drafts(draftCount)}?`,
-        { modal: true, detail: 'This deletes it from GitHub, including anything written on the website. It cannot be undone.' },
-        action,
+        'This deletes it from GitHub, including anything written on the website. It cannot be undone.', action,
       );
       if (choice !== action) return;
       await this.conversation.discardPending(current);
-      void vscode.window.showInformationMessage(`Pending review deleted, with ${drafts(draftCount)}.`);
+      void notify.info(`Pending review deleted, with ${drafts(draftCount)}.`);
       await this.comments.refresh();
     });
   }
@@ -148,12 +148,12 @@ export class SubmitReview implements FormHandler {
     if (found.length === 0) return true;
     const action = `${eventLabels[event]} Anyway`;
     const question = event === 'APPROVE' ? 'Approve this pull request?' : 'Submit this review?';
-    return (await vscode.window.showWarningMessage(question, { modal: true, detail: found.join('\n\n') }, action)) === action;
+    return (await ask(question, found.join('\n\n'), action)) === action;
   }
 
   private async announce(event: ReviewEvent, { url }: SubmittedReview): Promise<void> {
     const open = 'Open on GitHub';
-    const choice = await vscode.window.showInformationMessage(`${submittedAs[event]} pull request #${this.pull.number}.`, open);
+    const choice = await notify.info(`${submittedAs[event]} pull request #${this.pull.number}.`, open);
     if (choice === open) await vscode.env.openExternal(vscode.Uri.parse(url));
   }
 

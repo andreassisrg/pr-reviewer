@@ -4,10 +4,11 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { git } from '../git/git';
 import type { PullRequest } from '../github/client';
-import { separateMavenProjects } from '../languages/maven';
 import type { ChangedFile } from './changedFiles';
-import { checkOut, fetchVersions, readChangedFiles, sessionGit, shaOf } from './checkout';
+import { checkOut, fetchVersions, readAmbiguousFiles, readChangedFiles, sessionGit, shaOf } from './checkout';
+import { reviewSettings } from './folderSettings';
 import { hold, isHeld, withLock, type Lease } from './lease';
+import type { Side } from './sideMap';
 
 export interface ReviewSession {
   root: string;
@@ -18,6 +19,8 @@ export interface ReviewSession {
   clonePath: string;
   pullRequest: PullRequest;
   files: ChangedFile[];
+  /** Files that this computer cannot tell apart by name. What is on disk may belong to another one. */
+  ambiguous: Record<Side, string[]>;
 }
 
 export interface UpdateRequest {
@@ -47,11 +50,13 @@ export class RestoreError extends Error {
   }
 }
 
-type StoredSession = Pick<ReviewSession, 'clonePath' | 'pullRequest' | 'files'>;
+type StoredSession = Pick<ReviewSession, 'clonePath' | 'pullRequest' | 'files' | 'ambiguous'>;
 
 const sides = ['base', 'head'] as const;
-/** Present in a session while its versions are being replaced. */
+/** Present in a session while its versions are being replaced, and until they are checked out for the first time. */
 const updatingFile = 'updating';
+/** Present once the user agreed to open the session in a trusted window. */
+const trustedFile = 'trusted';
 const finished = '.finished';
 const removing = '.removing-';
 
@@ -60,10 +65,11 @@ const removing = '.removing-';
  * worktrees, so the user's clone gains no refs, worktrees or configuration.
  */
 export class SessionStore {
-  private readonly preparing = new Map<string, Promise<ReviewSession>>();
+  private readonly preparing = new Map<string, { session: Promise<ReviewSession>; signal?: AbortSignal }>();
 
   constructor(readonly storagePath: string) {}
 
+  /** Gets everything ready except the files, which `enter` checks out once the window may have them. */
   async prepare(request: SessionRequest): Promise<ReviewSession> {
     await mkdir(this.storagePath, { recursive: true });
     // Language servers answer with real paths, so the session must be opened through its own.
@@ -71,14 +77,15 @@ export class SessionStore {
     const name = await sessionName(request);
     const root = join(storage, name);
     let pending = this.preparing.get(root);
-    if (!pending) {
-      pending = withLock(storage, name, async () => {
+    if (!pending || pending.signal?.aborted) {
+      const session = withLock(storage, name, async () => {
         await rm(root + finished, { force: true });
         return (await this.load(root)) ?? create(root, request);
-      }, request.signal).finally(() => this.preparing.delete(root));
+      }, request.signal).finally(() => { if (this.preparing.get(root)?.session === session) this.preparing.delete(root); });
+      pending = { session, signal: request.signal };
       this.preparing.set(root, pending);
     }
-    return pending;
+    return pending.session;
   }
 
   async fromWorkspaceFile(workspaceFile: string): Promise<ReviewSession | undefined> {
@@ -89,7 +96,7 @@ export class SessionStore {
     return this.load(root);
   }
 
-  /** Marks the session as open in this window, which keeps it from being removed, and repairs an update that was cut short. */
+  /** Marks the session as open in this window, which keeps it from being removed, and checks out its files when that was not done or was cut short. */
   async enter({ root }: ReviewSession): Promise<{ session: ReviewSession; lease: Lease; problem?: unknown } | undefined> {
     return withLock(dirname(root), basename(root), async () => {
       const session = await this.load(root);
@@ -99,6 +106,14 @@ export class SessionStore {
       const problem = await restore(session).then(() => undefined, (error: unknown) => error);
       return { session, lease, problem };
     });
+  }
+
+  async isTrusted({ root }: ReviewSession): Promise<boolean> {
+    return exists(join(root, trustedFile));
+  }
+
+  async trust({ root }: ReviewSession): Promise<void> {
+    await writeFile(join(root, trustedFile), '');
   }
 
   /**
@@ -113,9 +128,9 @@ export class SessionStore {
       const current = await this.load(root);
       if (!current) throw new Error('This review no longer exists on disk. Open the pull request again.');
       const run = sessionGit(root, signal);
-      await fetchVersions(run, pullRequest, fetchUrl, fetchEnv);
-      const files = await readChangedFiles(run, pullRequest);
-      const stored: StoredSession = { clonePath: current.clonePath, pullRequest, files };
+      await fetchVersions(root, run, pullRequest, fetchUrl, fetchEnv);
+      const [files, ambiguous] = [await readChangedFiles(run, pullRequest), await readAmbiguousFiles(run, pullRequest)];
+      const stored: StoredSession = { clonePath: current.clonePath, pullRequest, files, ambiguous };
       await switching(async () => {
         signal?.throwIfAborted();
         // Left by an update that could not be undone, when both sides are in an unknown state.
@@ -241,7 +256,7 @@ function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function describeSession(root: string, { clonePath, pullRequest, files }: StoredSession): ReviewSession {
+function describeSession(root: string, { clonePath, pullRequest, files, ambiguous }: StoredSession): ReviewSession {
   return {
     root,
     basePath: join(root, 'base'),
@@ -250,6 +265,7 @@ function describeSession(root: string, { clonePath, pullRequest, files }: Stored
     clonePath,
     pullRequest,
     files,
+    ambiguous,
   };
 }
 
@@ -275,12 +291,12 @@ async function create(root: string, request: SessionRequest): Promise<ReviewSess
     await run(['config', 'core.symlinks', 'false']);
     await run(['config', 'core.longpaths', 'true']);
     await borrowObjects(clonePath, repository, signal);
-    await fetchVersions(run, pullRequest, fetchUrl, fetchEnv);
-    for (const side of sides) await run(['worktree', 'add', '--quiet', '--detach', join(root, side), shaOf(pullRequest, side)]);
-    const files = await readChangedFiles(run, pullRequest);
-    for (const side of sides) await separateMavenProjects(join(root, side), side, signal);
+    await fetchVersions(root, run, pullRequest, fetchUrl, fetchEnv);
+    for (const side of sides) await run(['worktree', 'add', '--quiet', '--detach', '--no-checkout', join(root, side), shaOf(pullRequest, side)]);
+    await writeFile(join(root, updatingFile), '');
+    const [files, ambiguous] = [await readChangedFiles(run, pullRequest), await readAmbiguousFiles(run, pullRequest)];
 
-    const stored: StoredSession = { clonePath, pullRequest, files };
+    const stored: StoredSession = { clonePath, pullRequest, files, ambiguous };
     const session = describeSession(root, stored);
     await writeFile(session.workspaceFile, JSON.stringify(workspaceContents(pullRequest), null, 2));
     // Written last: a session without it is incomplete and gets rebuilt.
@@ -310,14 +326,7 @@ function workspaceContents({ number }: PullRequest) {
       { path: 'head', name: `PR #${number}` },
       { path: 'base', name: 'Base' },
     ],
-    settings: {
-      'files.readonlyInclude': { '**': true },
-      'git.enabled': false,
-      'diffEditor.renderSideBySide': true,
-      'diffEditor.useInlineViewWhenSpaceIsLimited': false,
-      'diffEditor.hideUnchangedRegions.enabled': false,
-      'diffEditor.ignoreTrimWhitespace': false,
-    },
+    settings: reviewSettings,
   };
 }
 

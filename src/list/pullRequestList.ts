@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { notify } from '../notify';
 import type { Environment } from '../environment';
 import { findOpenRepositories } from '../git/openRepositories';
 import type { LocalRepository } from '../git/repositories';
@@ -55,7 +56,7 @@ export class PullRequestList implements vscode.TreeDataProvider<ListNode> {
       const reason = describe(error);
       this.log.info(`Sign in was not completed: ${reason}`);
       const declined = /did not consent|cancel/i.test(reason);
-      if (!declined) void vscode.window.showErrorMessage(`Could not sign in to GitHub: ${reason}`);
+      if (!declined) void notify.error(`Could not sign in to GitHub: ${reason}`);
       return;
     }
     this.refresh();

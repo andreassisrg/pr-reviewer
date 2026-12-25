@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import { rmSync, writeFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 import { committedSettings } from '../../fixtures';
 import { pause } from '../view';
@@ -27,6 +28,21 @@ describe('the review window', () => {
       assert.equal(definition, vscode.Uri.joinPath(folder(name), 'src', target).toString());
     });
   }
+
+  it('shows code that was generated on one side next to an empty pane', async () => {
+    const file = vscode.Uri.joinPath(folder('PR #7'), 'src/generated.ts');
+    writeFileSync(file.fsPath, 'export const generated = 1;\n');
+    try {
+      await vscode.window.showTextDocument(file);
+      const input = await until('the diff', () => {
+        const active = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+        return active instanceof vscode.TabInputTextDiff && active.modified.path.endsWith('generated.ts') ? active : undefined;
+      });
+      assert.equal(input.original.scheme, 'pr-reviewer-empty');
+    } finally {
+      rmSync(file.fsPath);
+    }
+  });
 
   it('does not let files be edited', async () => {
     const editor = await vscode.window.showTextDocument(vscode.Uri.joinPath(folder('PR #7'), 'src/shared.ts'));

@@ -1,5 +1,5 @@
 import { readFile, rm, stat, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { join, posix } from 'node:path';
 import { git } from '../git/git';
 import type { ReviewSession } from '../review/session';
 import type { Side } from '../review/sideMap';
@@ -14,6 +14,8 @@ export interface MissingDependencies {
   side: Side;
   root: PackageRoot;
   commands: Command[];
+  /** Identifies the lockfiles that ask for them. */
+  version: string;
 }
 
 export interface DependencyState {
@@ -40,6 +42,8 @@ export class Dependencies {
         const isInstalled = installed[key(side, root)] === (wanted ?? '');
         if (root.language === 'javascript' && !isInstalled && installed[key(side, root)] !== undefined) {
           await this.uninstall(root, worktree);
+          delete installed[key(side, root)];
+          await this.remember(installed);
         }
         const isShared = wanted !== undefined && wanted === (await fingerprint(this.session.clonePath, root));
         const available = root.language === 'javascript'
@@ -47,7 +51,7 @@ export class Dependencies {
           : await this.provideInterpreter(root, side, isInstalled, isShared, state);
         if (!available) {
           const commands = await installCommands(root, worktree, this.session.root, this.venv(side));
-          state.missing.push({ side, root, commands });
+          state.missing.push({ side, root, commands, version: wanted ?? '' });
         }
       }
     }
@@ -64,7 +68,7 @@ export class Dependencies {
     for (const command of commands) await runCommand(command, options);
     const installed = await this.installed();
     installed[key(side, root)] = (await fingerprint(worktree, root)) ?? '';
-    await writeFile(this.installedFile, JSON.stringify(installed));
+    await this.remember(installed);
   }
 
   private async provideNodeModules(
@@ -90,7 +94,8 @@ export class Dependencies {
   private async uninstall({ packages }: PackageRoot, worktree: string): Promise<void> {
     for (const dir of packages) {
       const parent = await resolveInside(worktree, dir);
-      if (!parent || (await git(['ls-files', '-z', '--', 'node_modules'], { cwd: parent }))) continue;
+      const tracked = ['--literal-pathspecs', 'ls-files', '-z', '--', posix.join(dir, 'node_modules')];
+      if (!parent || (await git(tracked, { cwd: worktree }))) continue;
       await rm(join(parent, 'node_modules'), { recursive: true, force: true });
     }
   }
@@ -114,6 +119,10 @@ export class Dependencies {
 
   private get installedFile(): string {
     return join(this.session.root, 'installed.json');
+  }
+
+  private async remember(installed: Record<string, string>): Promise<void> {
+    await writeFile(this.installedFile, JSON.stringify(installed));
   }
 
   private async installed(): Promise<Record<string, string>> {

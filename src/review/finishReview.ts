@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { Conversation } from '../comments/conversation';
 import type { ReviewComments } from '../comments/reviewComments';
 import type { Environment } from '../environment';
+import { ask } from '../notify';
 import type { SubmitReview } from '../submit/submitReview';
 import type { Lease } from './lease';
 import type { ReviewSession, SessionStore } from './session';
@@ -55,5 +56,5 @@ export function describeLosses(notSent: number, drafts: number, summary = false)
 
 export async function confirmFinish(number: number, detail: string): Promise<boolean> {
   const finish = 'Finish Review';
-  return (await vscode.window.showWarningMessage(`Finish the review of pull request #${number}?`, { modal: true, detail }, finish)) === finish;
+  return (await ask(`Finish the review of pull request #${number}?`, detail, finish)) === finish;
 }

@@ -1,8 +1,7 @@
 import { spawn, type ChildProcess } from 'node:child_process';
-import { constants } from 'node:fs';
-import { access, stat } from 'node:fs/promises';
-import { delimiter, isAbsolute, join } from 'node:path';
+import { join } from 'node:path';
 import { createInterface } from 'node:readline';
+import { findExecutable } from '../executables';
 import type { Command } from './commands';
 
 const windows = process.platform === 'win32';
@@ -73,20 +72,6 @@ function environment(extra: Record<string, string> = {}): NodeJS.ProcessEnv {
     NoDefaultCurrentDirectoryInExePath: '1',
     ...extra,
   };
-}
-
-/** Looks only in PATH: Windows would try the current folder first, which belongs to the pull request. */
-async function findExecutable(name: string): Promise<string | undefined> {
-  const names = windows && !/\.\w+$/.test(name) ? ['.exe', '.cmd', '.bat'].map((extension) => name + extension) : [name];
-  const folders = isAbsolute(name) ? [''] : (process.env['PATH'] ?? '').split(delimiter).filter((folder) => isAbsolute(folder));
-  for (const folder of folders) {
-    for (const candidate of names) {
-      const path = folder ? join(folder, candidate) : candidate;
-      const usable = await access(path, constants.X_OK).then(async () => (await stat(path)).isFile()).catch(() => false);
-      if (usable) return path;
-    }
-  }
-  return undefined;
 }
 
 /** npm, pnpm and yarn are batch files on Windows, which only cmd.exe can run. */

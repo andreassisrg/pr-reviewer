@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import type { ReviewSession, SessionRequest, SessionStore } from '../src/review/session';
 
 export function git(cwd: string, ...args: string[]): string {
   return execFileSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@example.com', '-c', 'commit.gpgsign=false', ...args], {
@@ -33,7 +34,7 @@ export interface Fixture {
 export const padding = '// padding\n'.repeat(80);
 
 /** Settings the repository tracks, which the review extends on disk to keep both Maven projects apart. */
-export const committedSettings = '{\n  // Team settings, "quoted"\n  "files.associations": { "*.url": "http://example.com/*x*/" },\n}\n';
+export const committedSettings = '{\n  // Team settings, "quoted"\n  "files.associations": { "*.url": "http://example.com/*x*/" },\n  "files.readonlyInclude": { "**": false },\n}\n';
 
 /** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
 export function createFixture(): Fixture {
@@ -118,4 +119,13 @@ function commitAll(remote: string, message: string): string {
 
 export function removeFixture(fixture: Fixture): void {
   rmSync(fixture.root, { recursive: true, force: true, maxRetries: 5 });
+}
+
+/** Prepares a session and checks out its files, like opening its window does. */
+export async function openSession(store: SessionStore, request: SessionRequest): Promise<ReviewSession> {
+  const entered = await store.enter(await store.prepare(request));
+  if (!entered) throw new Error('The session was not prepared');
+  await entered.lease.release();
+  if (entered.problem) throw entered.problem as Error;
+  return entered.session;
 }

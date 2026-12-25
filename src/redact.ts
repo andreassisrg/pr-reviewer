@@ -5,3 +5,13 @@ export function redact(text: string): string {
     .replace(/(authorization:\s*\w+\s+)\S+/gi, '$1***')
     .replace(/(\w+:\/\/)[^\s/@]+@/g, '$1***@');
 }
+
+/** VS Code turns `[text](command:...)` in notifications into links that run commands. */
+export function withoutLinks(text: string): string {
+  return text.replaceAll('](', ']\u200b(');
+}
+
+/** An image would tell its server who reads a comment, and when, so it becomes a link. */
+export function withoutImages(markdown: string): string {
+  return markdown.replaceAll('![', '!\u200b[');
+}

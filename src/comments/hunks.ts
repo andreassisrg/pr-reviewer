@@ -27,7 +27,7 @@ export async function readHunks({ root, pullRequest: { mergeBaseSha, headSha } }
   const range = base !== undefined && head !== undefined
     ? [`${mergeBaseSha}:${base}`, `${headSha}:${head}`]
     : base !== undefined ? [mergeBaseSha, emptyTree, '--', base] : [emptyTree, headSha, '--', head ?? ''];
-  return parseHunks(await git(['--literal-pathspecs', 'diff', ...diffOptions, ...range], { cwd: join(root, 'repo.git') }));
+  return parseHunks(await git(['--literal-pathspecs', 'diff', ...diffOptions, ...range], { cwd: root, gitDir: join(root, 'repo.git') }));
 }
 
 export function insideOneHunk(hunks: readonly Lines[], { start, end }: Lines): boolean {

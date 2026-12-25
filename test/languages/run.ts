@@ -101,10 +101,13 @@ async function run(stage: Stage, vscodeExecutablePath: string): Promise<void> {
     git(remote, 'rm', '-rq', '.');
     const headSha = commit('head');
     const store = new SessionStore(join(root, 'u', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'));
-    const { workspaceFile } = await store.prepare({
+    const session = await store.prepare({
       clonePath: remote, fetchUrl: remote,
       pullRequest: { owner: 'octo', repo: 'demo', number: 7, title: 'Modernize', author: 'someone', url: 'https://github.com/octo/demo/pull/7', headSha, mergeBaseSha },
     });
+    // As if the user had agreed. Nobody can answer here.
+    await store.trust(session);
+    const { workspaceFile } = session;
 
     const log = createWriteStream(join(logs, `${stage}.log`));
     await runTests({

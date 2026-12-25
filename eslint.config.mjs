@@ -10,4 +10,14 @@ export default tseslint.config(
     extends: tseslint.configs.recommendedTypeChecked,
     languageOptions: { parserOptions: { project: './tsconfig.json' } },
   },
+  {
+    files: ['src/**/*.ts'],
+    ignores: ['src/notify.ts'],
+    rules: {
+      'no-restricted-syntax': ['error', {
+        selector: 'MemberExpression[property.name=/^show(Information|Warning|Error)Message$/]',
+        message: 'Use src/notify.ts, which keeps text from pull requests from becoming links that run commands.',
+      }],
+    },
+  },
 );

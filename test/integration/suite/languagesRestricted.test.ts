@@ -7,6 +7,8 @@ import { pause, uri } from '../view';
 
 describe('language extensions before the window is trusted', () => {
   it('neither import nor build the code of the pull request', async () => {
+    // The files only reach the disk when the extension starts.
+    await vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.activate();
     assert.equal(vscode.workspace.isTrusted, false);
     for (const { main } of Object.values(projects)) {
       for (const side of ['head', 'base'] as const) await vscode.window.showTextDocument(uri(side, main), { preview: false });

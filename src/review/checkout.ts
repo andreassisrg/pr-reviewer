@@ -4,8 +4,8 @@ import { unlinkNodeModules } from '../dependencies/nodeModules';
 import { javascriptLocks } from '../dependencies/packageRoots';
 import { git } from '../git/git';
 import type { PullRequest } from '../github/client';
-import { removeSettings, separateMavenProjects } from '../languages/maven';
 import { parseBinaryPaths, parseNameStatus, type ChangedFile } from './changedFiles';
+import { applySettings, removeSettings } from './folderSettings';
 import type { Side } from './sideMap';
 
 export type Versions = Pick<PullRequest, 'headSha' | 'mergeBaseSha'>;
@@ -14,13 +14,16 @@ export const shaOf = ({ headSha, mergeBaseSha }: Versions, side: Side) => (side 
 
 /** Runs git in the repository of a session, without hooks. */
 export function sessionGit(root: string, signal?: AbortSignal) {
-  return (args: string[], { cwd = join(root, 'repo.git'), env }: { cwd?: string; env?: Record<string, string> } = {}) =>
-    git(['-c', `core.hooksPath=${join(root, 'no-hooks')}`, '-c', 'submodule.recurse=false', ...args], { cwd, signal, env });
+  return (args: string[], { cwd, env }: { cwd?: string; env?: Record<string, string> } = {}) =>
+    git(['-c', `core.hooksPath=${join(root, 'no-hooks')}`, '-c', 'submodule.recurse=false', ...args],
+      { cwd: cwd ?? root, gitDir: cwd ? undefined : join(root, 'repo.git'), signal, env });
 }
 
 type SessionGit = ReturnType<typeof sessionGit>;
 
-export async function fetchVersions(run: SessionGit, { headSha, mergeBaseSha }: Versions, fetchUrl: string, env?: Record<string, string>): Promise<void> {
+export async function fetchVersions(root: string, run: SessionGit, { headSha, mergeBaseSha }: Versions, fetchUrl: string, env?: Record<string, string>): Promise<void> {
+  // Left by a git that was killed. Whoever calls this is alone in the session.
+  for (const lock of ['shallow.lock', 'refs/review/head.lock', 'refs/review/base.lock']) await rm(join(root, 'repo.git', lock), { force: true });
   await run(
     ['fetch', '--quiet', '--depth=1', '--no-tags', '--no-recurse-submodules', '--no-write-fetch-head', '--end-of-options',
       fetchUrl, `+${headSha}:refs/review/head`, `+${mergeBaseSha}:refs/review/base`],
@@ -34,6 +37,28 @@ export async function readChangedFiles(run: SessionGit, { headSha, mergeBaseSha 
     await run(['diff', '--numstat', '-z', '--no-ext-diff', '--no-textconv', '--find-renames', mergeBaseSha, headSha]));
   for (const file of files) if (binary.has(file.path)) file.binary = true;
   return files;
+}
+
+/**
+ * Files whose names differ only in case or in how accents are written. The disks of macOS and Windows keep just one of
+ * them, which would then be shown in place of the others.
+ */
+export async function readAmbiguousFiles(run: SessionGit, versions: Versions): Promise<Record<Side, string[]>> {
+  if (process.platform !== 'darwin' && process.platform !== 'win32') return { base: [], head: [] };
+  const [base, head] = await Promise.all((['base', 'head'] as const).map(async (side) =>
+    findAmbiguous((await run(['ls-tree', '-r', '-z', '--name-only', shaOf(versions, side)])).split('\0').filter(Boolean))));
+  return { base: base ?? [], head: head ?? [] };
+}
+
+export function findAmbiguous(paths: readonly string[]): string[] {
+  const groups = new Map<string, string[]>();
+  for (const path of paths) {
+    const name = path.normalize('NFD').toUpperCase().toLowerCase().normalize('NFC');
+    const group = groups.get(name);
+    if (group) group.push(path);
+    else groups.set(name, [path]);
+  }
+  return [...groups.values()].filter((group) => group.length > 1).flat();
 }
 
 /** Where the files of one version went in another one. */
@@ -53,7 +78,7 @@ export async function checkOut(root: string, side: Side, sha: string): Promise<v
   for (const dir of await packageFolders(run, worktree)) await unlinkNodeModules(worktree, dir);
   await removeSettings(worktree);
   await run(['checkout', '--quiet', '--force', '--detach', sha], { cwd: worktree });
-  await separateMavenProjects(worktree, side);
+  await applySettings(worktree, side);
 }
 
 async function packageFolders(run: SessionGit, worktree: string): Promise<string[]> {

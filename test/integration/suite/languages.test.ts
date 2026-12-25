@@ -30,6 +30,8 @@ describe(`navigating ${language} code from either side of the diff`, function ()
   this.timeout(60_000);
 
   before(async function () {
+    // The files only reach the disk when the extension starts.
+    await vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.activate();
     this.timeout(120_000);
     await Promise.all(sides.map(async (side) => {
       const { path, created } = project.only[side];

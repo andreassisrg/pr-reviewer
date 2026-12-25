@@ -4,6 +4,7 @@ import type { ReviewComments } from '../comments/reviewComments';
 import type { DependencySetup } from '../dependencies/dependencySetup';
 import type { Environment } from '../environment';
 import type { GitHubClient, PullRequest } from '../github/client';
+import { notify } from '../notify';
 import { describeError } from '../treeMessages';
 import { readRenames, type Versions } from './checkout';
 import type { DiffView } from './diffView';
@@ -92,7 +93,7 @@ export class ReviewUpdates {
   private async offer({ number, headSha }: PullRequest): Promise<void> {
     const update = 'Update';
     const news = headSha === this.parts.session.pullRequest.headSha ? 'is now compared with another base' : 'has new commits';
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await notify.info(
       `Pull request #${number} ${news}. This review still shows the version you opened.`, update);
     if (choice === update) await this.update();
   }
@@ -119,7 +120,7 @@ export class ReviewUpdates {
     const latest = await client.getPullRequest(session.pullRequest, session.pullRequest.number);
     if (isSame(latest, session.pullRequest)) {
       conversation.outdated = false;
-      void vscode.window.showInformationMessage('This review already shows the latest version of the pull request.');
+      void notify.info('This review already shows the latest version of the pull request.');
       return false;
     }
     const source = await environment.fetchSource(latest);
@@ -134,12 +135,13 @@ export class ReviewUpdates {
   }
 
   /** The files on disk have already changed, so problems here must not look like a failed update. */
-  private async show({ pullRequest, files }: ReviewSession): Promise<void> {
+  private async show({ pullRequest, files, ambiguous }: ReviewSession): Promise<void> {
     const { session, comments, view, log } = this.parts;
     const previous = { ...session.pullRequest };
     // Changed in place, because every part of the window holds on to it.
     Object.assign(session.pullRequest, pullRequest);
     session.files = files;
+    session.ambiguous = ambiguous;
     const [base, head] = await Promise.all([
       readRenames(session.root, previous.mergeBaseSha, pullRequest.mergeBaseSha),
       readRenames(session.root, previous.headSha, pullRequest.headSha),

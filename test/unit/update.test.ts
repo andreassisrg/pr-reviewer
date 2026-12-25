@@ -5,10 +5,11 @@ import { build } from 'esbuild';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { Dependencies } from '../../src/dependencies/dependencies';
 import { findMovedLines } from '../../src/comments/movedLines';
+import { git as runGit } from '../../src/git/git';
 import { readRenames } from '../../src/review/checkout';
 import { hold, isHeld, withLock } from '../../src/review/lease';
 import { RestoreError, SessionStore, type ReviewSession, type SessionRequest } from '../../src/review/session';
-import { createFixture, forcePush, git, push, removeFixture, write, type Fixture, type Push } from '../fixtures';
+import { createFixture, type Fixture, forcePush, git, openSession, push, type Push, removeFixture, write } from '../fixtures';
 import { createMonorepo, linkFolder, monorepoRequest } from '../monorepo';
 
 let fixture: Fixture;
@@ -48,11 +49,11 @@ const during = (hook: () => void) => async (work: () => Promise<ReviewSession>) 
 
 describe('updating a session', () => {
   it('moves to new commits and back to what a fresh session would show', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const { root } = session;
     for (const version of [second, rewritten, fixture]) {
       await store.update(session, request(version));
-      const fresh = await new SessionStore(join(storage, `fresh-${version.headSha}`)).prepare(request(version));
+      const fresh = await openSession(new SessionStore(join(storage, `fresh-${version.headSha}`)), request(version));
       const now = await stored(session);
       expect(state(now)).toEqual(state(fresh));
       expect(now.files).toEqual(fresh.files);
@@ -63,7 +64,7 @@ describe('updating a session', () => {
   it('leaves the clone untouched', async () => {
     const snapshot = () => [git(fixture.clone, 'status', '--porcelain', '--branch'), git(fixture.clone, 'for-each-ref'), git(fixture.clone, 'worktree', 'list')];
     const before = snapshot();
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     await store.update(session, request(rewritten));
     expect(snapshot()).toEqual(before);
   });
@@ -72,7 +73,7 @@ describe('updating a session', () => {
     ['the network fails', { fetchUrl: 'missing' }],
     ['it is cancelled at the start', { signal: AbortSignal.abort() }],
   ])('keeps the previous version when %s', async (_name, overrides) => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const before = state(session);
     await expect(store.update(session, { ...request(rewritten), ...overrides })).rejects.toThrow();
     expect(state(session)).toEqual(before);
@@ -80,7 +81,7 @@ describe('updating a session', () => {
   });
 
   it('brings the previous version back when the new one cannot be recorded', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const before = state(session);
     const block = join(session.root, 'session.json.new');
     await expect(store.update(session, request(rewritten), during(() => mkdirSync(block)))).rejects.toThrow(/EISDIR|EPERM/);
@@ -92,7 +93,7 @@ describe('updating a session', () => {
   });
 
   it.skipIf(process.platform === 'win32')('restores the previous version later when that is not possible right away', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const before = state(session);
     const folder = join(session.headPath, 'src');
     // The base side comes first and has already changed when this one fails.
@@ -106,7 +107,7 @@ describe('updating a session', () => {
   });
 
   it('brings the previous version back when cancelled while the files change', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const before = state(session);
     const controller = new AbortController();
     const cancelling = store.update(session, { ...request(rewritten), signal: controller.signal }, async (work) => {
@@ -119,7 +120,7 @@ describe('updating a session', () => {
   });
 
   it('repairs a session whose update was cut short, when its window opens', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const before = state(session);
     writeFileSync(join(session.root, 'updating'), '');
     git(session.basePath, 'checkout', '-qf', fixture.headSha);
@@ -132,12 +133,12 @@ describe('updating a session', () => {
   });
 
   it('opens an existing session as it is when the pull request moved on', async () => {
-    const session = await store.prepare(request());
-    expect(await store.prepare(request(second))).toEqual(session);
+    const session = await openSession(store, request());
+    expect(await openSession(store, request(second))).toEqual(session);
   });
 
   it('finds where files and lines went', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     await store.update(session, request(second));
     expect(await readRenames(session.root, fixture.headSha, second.headSha)).toEqual(new Map([['src/modern.ts', 'src/latest.ts']]));
     const [from, to] = [`${fixture.headSha}:src/modern.ts`, `${second.headSha}:src/latest.ts`];
@@ -158,7 +159,7 @@ describe('dependencies across updates', () => {
       git(mono.remote, 'add', '-Af');
       git(mono.remote, 'commit', '-qm', 'tracks a package');
       const headSha = git(mono.remote, 'rev-parse', 'HEAD');
-      const session = await store.prepare(monorepoRequest(mono));
+      const session = await openSession(store, monorepoRequest(mono));
       await new Dependencies(session).reuse();
       const linked = join(session.headPath, 'node_modules', 'left', 'index.d.ts');
       const original = readFileSync(linked, 'utf8');
@@ -176,9 +177,54 @@ describe('dependencies across updates', () => {
     }
   });
 
+  it('offers packages again when a later update asks for the ones it dropped', async () => {
+    try {
+      const session = await openSession(store, monorepoRequest(mono));
+      const lockfile = join(session.headPath, 'tools', 'package-lock.json');
+      const [current, marker] = [readFileSync(lockfile, 'utf8'), join(session.root, 'installed.json')];
+      const target = (await new Dependencies(session).reuse()).missing.find(({ root }) => root.dir === 'tools')!;
+      writeFileSync(marker, JSON.stringify({ 'head:javascript:tools': target.version }));
+      write(join(session.headPath, 'tools', 'node_modules', 'old'), { 'index.js': '' });
+      expect((await new Dependencies(session).reuse()).missing.map(({ root }) => root.dir)).not.toContain('tools');
+      writeFileSync(lockfile, `${current}\n`);
+      const changed = (await new Dependencies(session).reuse()).missing.find(({ root }) => root.dir === 'tools');
+      expect(changed?.version).not.toBe(target.version);
+      writeFileSync(lockfile, current);
+      expect((await new Dependencies(session).reuse()).missing.map(({ root }) => root.dir)).toContain('tools');
+    } finally {
+      cleanup();
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('never uses a folder of the pull request as a repository', async () => {
+    try {
+      const session = await openSession(store, monorepoRequest(mono));
+      const [tools, ran] = [join(session.headPath, 'tools'), join(session.root, 'ran')];
+      mkdirSync(join(tools, 'objects'));
+      write(tools, {
+        HEAD: 'ref: refs/heads/main\n', 'refs/x': '',
+        config: `[core]\n\trepositoryformatversion = 0\n\tbare = false\n\tworktree = .\n\tfsmonitor = "touch '${ran}'; false"\n`,
+      });
+      writeFileSync(join(session.root, 'installed.json'), JSON.stringify({ 'head:javascript:tools': 'another' }));
+      await new Dependencies(session).reuse();
+      expect(existsSync(ran)).toBe(false);
+      await expect(runGit(['ls-files'], { cwd: tools })).rejects.toThrow(/bare repository/);
+      expect(existsSync(ran)).toBe(false);
+    } finally {
+      cleanup();
+    }
+  });
+
+  it('continues after a git that was killed while downloading', async () => {
+    const session = await openSession(store, request());
+    for (const lock of ['shallow.lock', 'refs/review/head.lock']) writeFileSync(join(session.root, 'repo.git', lock), '');
+    await store.update(session, request(rewritten));
+    expect(git(session.headPath, 'rev-parse', 'HEAD')).toBe(rewritten.headSha);
+  });
+
   it('drops packages installed for another lockfile', async () => {
     try {
-      const session = await store.prepare(monorepoRequest(mono));
+      const session = await openSession(store, monorepoRequest(mono));
       const old = join(session.headPath, 'tools', 'node_modules', 'old');
       write(old, { 'index.js': '' });
       writeFileSync(join(session.root, 'installed.json'), JSON.stringify({ 'head:javascript:tools': 'another' }));
@@ -193,7 +239,7 @@ describe('dependencies across updates', () => {
 
 describe('finishing a review', () => {
   it('removes only the session, not what it links to', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const outside = join(fixture.root, `outside${count}`);
     write(outside, { 'keep.txt': 'x' });
     linkFolder(outside, join(session.headPath, 'node_modules', 'linked'));
@@ -216,7 +262,7 @@ describe('finishing a review', () => {
   });
 
   it('refuses folders that are not its own', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     await expect(store.remove({ ...session, root: fixture.clone })).rejects.toThrow(/not a review/);
     await expect(store.remove({ ...session, root: storage })).rejects.toThrow(/not a review/);
     await expect(store.remove({ ...session, root: join(storage, 'other') })).rejects.toThrow(/not a review/);
@@ -224,7 +270,7 @@ describe('finishing a review', () => {
   });
 
   it('waits for the window to close', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const entered = await store.enter(session);
     expect((await store.list()).map(({ open }) => open)).toEqual([true]);
     await expect(store.remove(session)).rejects.toThrow(/open in another window/);
@@ -237,16 +283,16 @@ describe('finishing a review', () => {
   });
 
   it('keeps a finished review that is opened again', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     await store.finish(session);
     expect(await store.list()).toEqual([]);
-    await store.prepare(request());
+    await openSession(store, request());
     await store.sweep();
     expect((await store.list()).map((review) => review.session)).toEqual([session]);
   });
 
   it('completes a removal that was interrupted', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     write(storage, { [`${basename(session.root)}.removing-1/base/file.txt`]: 'x' });
     await store.sweep();
     expect(readdirSync(storage)).toEqual([basename(session.root)]);
@@ -300,6 +346,8 @@ describe('taking turns', () => {
           const run = async () => {
             for (let i = 0; i < 3; i++) {
               const session = await store.prepare(JSON.parse(first));
+              const entered = await store.enter(session);
+              await entered?.lease.release();
               if ((i + Number(turn)) % 3 === 2) await store.remove(session);
               else await store.update(session, JSON.parse(i % 2 ? first : second)).catch((error) => { if (!/no longer exists/.test(error.message)) throw error; });
             }
@@ -316,7 +364,7 @@ describe('taking turns', () => {
       child.on('close', (code) => done(`${code}${errors}`));
     })));
     expect(results).toEqual(['0', '0', '0']);
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     await store.update(session, request(second));
     expect(git(session.headPath, 'status', '--porcelain')).toBe('M .vscode/settings.json');
     expect(readdirSync(storage)).toEqual([basename(session.root)]);

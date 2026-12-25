@@ -4,10 +4,12 @@ import * as vscode from 'vscode';
 import { Conversation, type ReviewApi } from '../comments/conversation';
 import { ReviewComments } from '../comments/reviewComments';
 import { DependencySetup } from '../dependencies/dependencySetup';
+import { printable } from '../dependencies/paths';
 import type { Environment } from '../environment';
 import { Navigator } from '../navigation/navigator';
 import { ChangedFilesView } from '../overview/changedFilesView';
 import { registerLinks } from '../overview/links';
+import { notify } from '../notify';
 import { Overview } from '../overview/overview';
 import { SubmitReview } from '../submit/submitReview';
 import { DiffView } from './diffView';
@@ -58,6 +60,7 @@ export async function startReviewWindow(
   context.subscriptions.push(
     updates.onDidUpdate(() => {
       changedFiles.update(session.files);
+      warnAboutNames(session);
       void overview.refresh();
     }),
     updates.register(),
@@ -65,24 +68,32 @@ export async function startReviewWindow(
   );
   void loadComments(environment, comments);
   if (!vscode.workspace.isTrusted) void explainTrust(session);
+  warnAboutNames(session);
   if (existsSync(join(session.headPath, '.gitmodules'))) {
-    void vscode.window.showInformationMessage('This repository uses git submodules. Their contents are not part of the review.');
+    void notify.info('This repository uses git submodules. Their contents are not part of the review.');
   }
   return { dependencies, changedFiles, overview, conversation, comments, submit, updates, finish };
+}
+
+function warnAboutNames({ ambiguous }: ReviewSession): void {
+  const names = [...new Set([...ambiguous.head, ...ambiguous.base])];
+  if (names.length === 0) return;
+  void notify.warn(`This computer cannot tell some file names apart: ${names.slice(0, 4).map(printable).join(', ')}${names.length > 4 ? ` and ${names.length - 4} more` : ''}. ` +
+    'The review shows each one as committed, without code navigation.');
 }
 
 /** Opening a review never prompts for an account by itself. */
 async function loadComments(environment: Environment, comments: ReviewComments): Promise<void> {
   if (await environment.findToken()) return comments.refresh();
   const signIn = 'Sign In';
-  const choice = await vscode.window.showInformationMessage('Sign in to GitHub to see and write review comments.', signIn);
+  const choice = await notify.info('Sign in to GitHub to see and write review comments.', signIn);
   if (choice === signIn) await comments.refresh();
 }
 
 /** VS Code turns language extensions off until the window is trusted. That choice is always the user's. */
 async function explainTrust({ pullRequest: { number, author } }: ReviewSession): Promise<void> {
   const manage = 'Manage Workspace Trust';
-  const choice = await vscode.window.showWarningMessage(
+  const choice = await notify.warn(
     `Code navigation is off because this window is not trusted. Pull request #${number} was written by @${author}. ` +
       'Trusting it lets language extensions analyze its code, and some of them can run it.',
     manage,

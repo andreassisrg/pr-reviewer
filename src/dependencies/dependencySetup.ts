@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
-import { redact } from '../redact';
+import { ask, notify } from '../notify';
+import { redact, withoutLinks } from '../redact';
 import type { ReviewSession } from '../review/session';
 import { describeCommand } from './commands';
 import { Dependencies, type DependencyState, type MissingDependencies } from './dependencies';
@@ -78,13 +79,13 @@ export class DependencySetup {
 
   private async offer(): Promise<void> {
     const missing = await this.missing();
-    const asked = JSON.stringify(missing.map(({ side, root: { language, dir } }) => [side, language, dir]));
+    const asked = JSON.stringify(missing.map(({ side, root: { language, dir }, version }) => [side, language, dir, version]));
     if (missing.length === 0 || this.offered === asked || !vscode.workspace.isTrusted) return;
     this.offered = asked;
     const install = 'Install...';
     const places = [...new Set(missing.map((entry) => this.placeOf(entry)))];
     const listed = places.length > 3 ? `${places.slice(0, 3).join(', ')} and ${places.length - 3} more` : places.join(', ');
-    const choice = await vscode.window.showInformationMessage(
+    const choice = await notify.info(
       `Your clone does not have the same dependencies installed for ${listed}. Code navigation into them is limited.`, install);
     if (choice === install) await this.install();
   }
@@ -92,11 +93,11 @@ export class DependencySetup {
   private async askAndInstall(): Promise<void> {
     const missing = await this.missing();
     if (!vscode.workspace.isTrusted) {
-      void vscode.window.showInformationMessage('Dependencies can only be installed after you trust this window.');
+      void notify.info('Dependencies can only be installed after you trust this window.');
       return;
     }
     if (missing.length === 0) {
-      void vscode.window.showInformationMessage('There are no dependencies left to install.');
+      void notify.info('There are no dependencies left to install.');
       return;
     }
     const { number, author } = this.session.pullRequest;
@@ -113,7 +114,7 @@ export class DependencySetup {
     );
     if (failures.length === 0) return;
     const showLog = 'Show Log';
-    void vscode.window.showErrorMessage(`Some dependencies were not installed. ${failures.join(' ')}`, showLog)
+    void notify.error(`Some dependencies were not installed. ${failures.join(' ')}`, showLog)
       .then((choice) => { if (choice === showLog) this.log.show(); });
   }
 
@@ -127,7 +128,7 @@ export class DependencySetup {
     for (const entry of missing) {
       if (signal.aborted) break;
       const place = this.placeOf(entry);
-      progress.report({ message: place });
+      progress.report({ message: withoutLinks(place) });
       for (const command of entry.commands) this.log.info(`${place}: ${describeCommand(command)}`);
       try {
         await this.dependencies.install(entry, { signal, onLine: (line) => this.log.info(redact(line)) });
@@ -155,7 +156,7 @@ export class DependencySetup {
 
 async function confirmInstall(message: string, detail: string): Promise<boolean> {
   const install = 'Install Anyway';
-  return (await vscode.window.showWarningMessage(message, { modal: true, detail }, install)) === install;
+  return (await ask(message, detail, install)) === install;
 }
 
 function messageOf(error: unknown): string {

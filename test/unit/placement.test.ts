@@ -4,14 +4,14 @@ import { insideOneHunk, parseHunks, readHunks } from '../../src/comments/hunks';
 import { placeThread } from '../../src/comments/placement';
 import type { ReviewThread } from '../../src/github/reviews';
 import { SessionStore, type ReviewSession } from '../../src/review/session';
-import { createFixture, removeFixture, type Fixture } from '../fixtures';
+import { createFixture, type Fixture, openSession, removeFixture } from '../fixtures';
 
 describe('the lines that accept comments', () => {
   let fixture: Fixture;
   let session: ReviewSession;
   beforeAll(async () => {
     fixture = createFixture();
-    session = await new SessionStore(join(fixture.root, 'storage')).prepare({
+    session = await openSession(new SessionStore(join(fixture.root, 'storage')), {
       clonePath: fixture.clone, fetchUrl: fixture.remote,
       pullRequest: {
         owner: 'octo', repo: 'demo', number: 7, title: '', author: '', url: '', headSha: fixture.headSha, mergeBaseSha: fixture.baseSha,

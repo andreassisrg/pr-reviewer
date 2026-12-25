@@ -4,10 +4,12 @@ import { signInAgain } from './github/auth';
 import { GitHubClient, GitHubError } from './github/client';
 import { registerPullRequestList, type PullRequestList } from './list/pullRequestList';
 import { StoredReviews } from './list/storedReviews';
+import { notify } from './notify';
 import { redact } from './redact';
 import { openPullRequest, type RepositoryChoice } from './review/openPullRequest';
 import { startReviewWindow, type ReviewWindow } from './review/reviewWindow';
 import { SessionStore } from './review/session';
+import { mayShowFiles } from './review/trust';
 
 /** What automated tests can reach, because VS Code offers them no way to see or click it. */
 type TestApi = { pullRequests: PullRequestList; storedReviews: StoredReviews } | ReviewWindow;
@@ -40,7 +42,12 @@ export async function activate(context: vscode.ExtensionContext): Promise<TestAp
 
   const workspaceFile = vscode.workspace.workspaceFile;
   const found = workspaceFile?.scheme === 'file' ? await store.fromWorkspaceFile(workspaceFile.fsPath) : undefined;
-  const entered = found && (await store.enter(found));
+  if (found) {
+    context.subscriptions.push(vscode.workspace.onDidGrantWorkspaceTrust(() => { store.trust(found).catch(report); }));
+    if (!(await mayShowFiles(found, store, environment))) return undefined;
+  }
+  const entered = found && (await vscode.window.withProgress(
+    { location: vscode.ProgressLocation.Window, title: `Preparing the files of pull request #${found.pullRequest.number}` }, () => store.enter(found)));
   await vscode.commands.executeCommand('setContext', 'prReviewer.reviewWindow', entered !== undefined);
   if (entered) {
     const { session, lease, problem } = entered;
@@ -66,7 +73,7 @@ async function reportError(error: unknown, message: string, log: vscode.LogOutpu
   const showLog = 'Show Log';
   const tryAgain = 'Try Again';
   const expired = error instanceof GitHubError && error.kind === 'unauthorized';
-  const choice = await vscode.window.showErrorMessage(message, ...(expired ? [signIn] : retry ? [tryAgain, showLog] : [showLog]));
+  const choice = await notify.error(message, ...(expired ? [signIn] : retry ? [tryAgain, showLog] : [showLog]));
   if (choice === signIn) await signInAgain();
   else if (choice === tryAgain) retry?.();
   else if (choice === showLog) log.show();

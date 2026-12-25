@@ -19,5 +19,5 @@ export function moveLines(diff: string, { start, end }: Lines): Lines | undefine
 /** Finds lines of one version of a file in another one. Both are named like `commit:path`. */
 export async function findMovedLines(root: string, from: string, to: string, lines: Lines): Promise<Lines | undefined> {
   const args = ['diff', '--unified=0', '--no-ext-diff', '--no-textconv', '--no-color', from, to];
-  return moveLines(await git(args, { cwd: join(root, 'repo.git') }), lines);
+  return moveLines(await git(args, { cwd: root, gitDir: join(root, 'repo.git') }), lines);
 }

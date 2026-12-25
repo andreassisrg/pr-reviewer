@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import { notify } from '../notify';
 
 const extensions: Record<string, { id: string; language: string }> = {
   go: { id: 'golang.go', language: 'Go' },
@@ -14,7 +15,7 @@ export async function suggestExtension(languageId: string): Promise<void> {
   if (!extension || !vscode.workspace.isTrusted || suggested.has(languageId) || vscode.extensions.getExtension(extension.id)) return;
   suggested.add(languageId);
   const show = 'Show Extension';
-  const choice = await vscode.window.showInformationMessage(
+  const choice = await notify.info(
     `Navigating ${extension.language} code needs the ${extension.language} extension, which is not installed or is disabled.`, show);
   if (choice === show) await vscode.commands.executeCommand('extension.open', extension.id);
 }

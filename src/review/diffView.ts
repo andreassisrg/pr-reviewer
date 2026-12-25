@@ -1,13 +1,14 @@
+import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as vscode from 'vscode';
 import { git } from '../git/git';
-import { isExtendedByReview } from '../languages/maven';
 import type { ChangedFile } from './changedFiles';
+import { isExtendedByReview } from './folderSettings';
 import type { ReviewSession } from './session';
 import { pairOf, SideMap, type FilePair, type Location, type Side } from './sideMap';
 
 const emptyScheme = 'pr-reviewer-empty';
-/** Shows a file as committed, when the one on disk was extended by the review. */
+/** Shows a file as committed, when the one on disk was extended by the review or may be another one. */
 const committedScheme = 'pr-reviewer-committed';
 /** VS Code previews these as media, which cannot show the empty side of a comparison. */
 const media = /\.(?:jpe?g|jpe|png|bmp|gif|ico|webp|avif|mp3|wav|ogg|oga|mp4|webm)$/i;
@@ -142,6 +143,7 @@ export class DiffView {
   }
 
   async open(pair: FilePair, options: { side?: Side; selection?: vscode.Range; preview?: boolean } = {}): Promise<void> {
+    pair = await this.onDisk(pair);
     const { side = pair.head === undefined ? 'base' : 'head', selection, preview = false } = options;
     await vscode.commands.executeCommand(
       'vscode.diff', this.uri('base', pair), this.uri('head', pair), this.title(pair),
@@ -157,10 +159,19 @@ export class DiffView {
     }
   }
 
+  /** Leaves out a side whose file is missing, as with code that was generated on the other side only. */
+  private async onDisk(pair: FilePair): Promise<FilePair> {
+    const [base, head] = await Promise.all((['base', 'head'] as const).map(async (side) => {
+      const uri = this.uri(side, pair);
+      return uri.scheme !== 'file' || (await stat(uri.fsPath).then(() => true, () => false)) ? pair[side] : undefined;
+    }));
+    return base === undefined && head === undefined ? pair : { base, head };
+  }
+
   /** The document of one side of the diff, or an empty one named after `fallback` when that side has no file. */
   uri(side: Side, pair: FilePair, fallback = pair.base ?? pair.head): vscode.Uri {
     const path = pair[side];
-    if (path !== undefined && isExtendedByReview(path)) return vscode.Uri.from({ scheme: committedScheme, path: `/${side}/${path}` });
+    if (path !== undefined && (isExtendedByReview(path) || this.session.ambiguous[side].includes(path))) return vscode.Uri.from({ scheme: committedScheme, path: `/${side}/${path}` });
     if (path !== undefined) return vscode.Uri.file(join(side === 'base' ? this.session.basePath : this.session.headPath, path));
     return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${fallback}` });
   }

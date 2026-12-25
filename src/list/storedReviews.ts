@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import * as vscode from 'vscode';
 import type { Environment } from '../environment';
 import type { GitHubClient, PullRequestState } from '../github/client';
+import { notify } from '../notify';
 import { confirmFinish, describeLosses } from '../review/finishReview';
 import { describeSize, folderSize } from '../review/folderSize';
 import type { SessionStore, StoredReview } from '../review/session';
@@ -85,7 +86,7 @@ export class StoredReviews implements vscode.TreeDataProvider<StoredReview> {
   private async pickReview(): Promise<StoredReview | undefined> {
     const reviews = (await this.store.list()).filter(({ open }) => !open);
     if (reviews.length === 0) {
-      void vscode.window.showInformationMessage('There are no closed review windows left to finish.');
+      void notify.info('There are no closed review windows left to finish.');
       return undefined;
     }
     return (await vscode.window.showQuickPick(reviews.map((review) => ({ label: labelOf(review), review })), { title: 'Finish Review' }))?.review;
@@ -122,7 +123,7 @@ export class StoredReviews implements vscode.TreeDataProvider<StoredReview> {
     })));
     const ended = items.filter((item) => item !== undefined);
     if (ended.length === 0) {
-      void vscode.window.showInformationMessage(unknown > 0
+      void notify.info(unknown > 0
         ? `GitHub could not be asked about ${unknown === 1 ? 'one review' : `${unknown} reviews`}. No other review belongs to a closed pull request.`
         : 'No review on this computer belongs to a closed or merged pull request.');
       return;

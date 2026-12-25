@@ -1,8 +1,12 @@
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { git as runGit } from '../../src/git/git';
+import { redact, withoutImages, withoutLinks } from '../../src/redact';
+import { findAmbiguous } from '../../src/review/checkout';
+import { reviewSettings } from '../../src/review/folderSettings';
 import { SessionStore, type SessionRequest } from '../../src/review/session';
-import { committedSettings, createFixture, git, removeFixture, write, type Fixture } from '../fixtures';
+import { committedSettings, createFixture, type Fixture, git, openSession, removeFixture, write } from '../fixtures';
 
 let fixture: Fixture;
 let storage: string;
@@ -41,7 +45,7 @@ function snapshot(clone: string) {
 
 describe('preparing a review session', () => {
   it('checks out the merge base and the head side by side', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     expect(git(session.basePath, 'rev-parse', 'HEAD')).toBe(fixture.baseSha);
     expect(git(session.headPath, 'rev-parse', 'HEAD')).toBe(fixture.headSha);
     expect(existsSync(join(session.basePath, 'src/legacy.ts'))).toBe(true);
@@ -50,7 +54,7 @@ describe('preparing a review session', () => {
   });
 
   it('lists added, deleted, modified and renamed files', async () => {
-    const { files } = await store.prepare(request());
+    const { files } = await openSession(store, request());
     expect(files).toEqual([
       { status: 'renamed', path: 'src/after.ts', previousPath: 'src/before.ts' },
       { status: 'deleted', path: 'src/legacy.ts' },
@@ -62,7 +66,7 @@ describe('preparing a review session', () => {
   it("leaves the user's clone untouched, including uncommitted work", async () => {
     write(fixture.clone, { 'src/shared.ts': 'work in progress\n', 'untracked.txt': 'x' });
     const before = snapshot(fixture.clone);
-    await store.prepare(request());
+    await openSession(store, request());
     expect(snapshot(fixture.clone)).toEqual(before);
     expect(readFileSync(join(fixture.clone, 'src/shared.ts'), 'utf8')).toBe('work in progress\n');
     git(fixture.clone, 'checkout', '-q', '.');
@@ -72,7 +76,7 @@ describe('preparing a review session', () => {
     const shallow = join(fixture.root, 'shallow');
     git(fixture.root, 'clone', '-q', '--depth=1', `file://${fixture.remote}`, shallow);
     const before = snapshot(shallow);
-    const session = await store.prepare(request({ clonePath: shallow }));
+    const session = await openSession(store, request({ clonePath: shallow }));
     expect(existsSync(join(session.headPath, 'src/modern.ts'))).toBe(true);
     expect(existsSync(join(session.basePath, 'src/legacy.ts'))).toBe(true);
     expect(before.shallow).toBeDefined();
@@ -93,7 +97,7 @@ describe('preparing a review session', () => {
       git(fixture.root, 'clone', '-q', fixture.remote, join(fixture.root, 'hooked'));
       expect(existsSync(marker)).toBe(true);
       rmSync(marker);
-      await store.prepare(request());
+      await openSession(store, request());
       expect(existsSync(marker)).toBe(false);
     } finally {
       if (previous === undefined) delete process.env['GIT_CONFIG_GLOBAL'];
@@ -109,13 +113,13 @@ describe('preparing a review session', () => {
     const headSha = git(fixture.remote, 'rev-parse', 'HEAD');
     git(fixture.remote, 'checkout', '-q', 'main');
     const base = request();
-    const session = await store.prepare({ ...base, pullRequest: { ...base.pullRequest, headSha } });
+    const session = await openSession(store, { ...base, pullRequest: { ...base.pullRequest, headSha } });
     expect(lstatSync(join(session.headPath, 'leak')).isSymbolicLink()).toBe(false);
     expect(readFileSync(join(session.headPath, 'leak'), 'utf8')).toBe('/etc/hosts');
   });
 
   it('writes a read-only workspace containing only both versions', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     const workspace = JSON.parse(readFileSync(session.workspaceFile, 'utf8')) as {
       folders: { path: string }[]; settings: Record<string, unknown>;
     };
@@ -134,8 +138,8 @@ describe('preparing a review session', () => {
   });
 
   it('reuses the session when the same pull request is opened again', async () => {
-    const [first, second] = await Promise.all([store.prepare(request()), store.prepare(request())]);
-    const third = await store.prepare(request({ fetchUrl: join(fixture.root, 'offline') }));
+    const [first, second] = await Promise.all([openSession(store, request()), openSession(store, request())]);
+    const third = await openSession(store, request({ fetchUrl: join(fixture.root, 'offline') }));
     expect(second.workspaceFile).toBe(first.workspaceFile);
     expect(third).toEqual(first);
   });
@@ -147,16 +151,77 @@ describe('preparing a review session', () => {
   });
 
   it('discards a half-prepared session left by a crash', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     rmSync(join(session.root, 'session.json'));
     rmSync(session.headPath, { recursive: true });
-    const again = await store.prepare(request());
+    const again = await openSession(store, request());
     expect(existsSync(join(again.headPath, 'src/modern.ts'))).toBe(true);
   });
 
   it('does nothing when cancelled before starting', async () => {
     await expect(store.prepare(request({ signal: AbortSignal.abort() }))).rejects.toThrow();
     expect(leftovers()).toEqual([]);
+  });
+
+  it('starts over when asked again right after cancelling', async () => {
+    const controller = new AbortController();
+    const cancelled = store.prepare(request({ signal: controller.signal })).catch(() => 'cancelled');
+    while (!leftovers().some((name) => existsSync(join(storage, name, 'repo.git')))) await new Promise((done) => setTimeout(done, 1));
+    controller.abort();
+    const again = store.prepare(request());
+    expect(await cancelled).toBe('cancelled');
+    await expect(again).resolves.toBeDefined();
+  });
+
+  it('writes no file of the pull request before its window may have them', async () => {
+    const session = await store.prepare(request());
+    for (const path of [session.basePath, session.headPath]) expect(readdirSync(path)).toEqual(['.git']);
+    expect(await store.isTrusted(session)).toBe(false);
+    await store.trust(session);
+    const opened = await openSession(store, request());
+    expect(await store.isTrusted(opened)).toBe(true);
+    expect(existsSync(join(opened.headPath, 'src/modern.ts'))).toBe(true);
+  });
+
+  it.runIf(process.platform === 'darwin' || process.platform === 'win32')('knows which files the disk confuses', async () => {
+    git(fixture.remote, 'checkout', '-q', '--detach', fixture.headSha);
+    const blob = git(fixture.remote, 'hash-object', '-w', 'README.md');
+    git(fixture.remote, 'update-index', '--add', '--cacheinfo', `100644,${blob},src/Modern.ts`);
+    git(fixture.remote, 'commit', '-qm', 'twins');
+    const headSha = git(fixture.remote, 'rev-parse', 'HEAD');
+    git(fixture.remote, 'checkout', '-qf', 'main');
+    const base = request();
+    const { ambiguous } = await openSession(store, { ...base, pullRequest: { ...base.pullRequest, headSha } });
+    expect(ambiguous).toEqual({ base: [], head: ['src/Modern.ts', 'src/modern.ts'] });
+  });
+
+  it.skipIf(process.platform === 'win32')('opens repositories with large files that cannot be downloaded', async () => {
+    git(fixture.remote, 'checkout', '-q', '--detach', fixture.headSha);
+    write(fixture.remote, { '.gitattributes': '*.big filter=lfs\n', 'a.big': 'pointer\n' });
+    git(fixture.remote, 'add', '-A');
+    git(fixture.remote, 'commit', '-qm', 'large');
+    const headSha = git(fixture.remote, 'rev-parse', 'HEAD');
+    git(fixture.remote, 'checkout', '-q', 'main');
+    // Like Git LFS, which fails without a server unless it is told to keep the pointers.
+    const config = join(fixture.root, 'lfsconfig');
+    writeFileSync(config, '[filter "lfs"]\n\trequired = true\n\tsmudge = "test \\"$GIT_LFS_SKIP_SMUDGE\\" = 1 && cat"\n\tclean = cat\n');
+    const previous = process.env['GIT_CONFIG_GLOBAL'];
+    process.env['GIT_CONFIG_GLOBAL'] = config;
+    try {
+      const base = request();
+      const { headPath } = await openSession(store, { ...base, pullRequest: { ...base.pullRequest, headSha } });
+      expect(readFileSync(join(headPath, 'a.big'), 'utf8')).toBe('pointer\n');
+    } finally {
+      if (previous === undefined) delete process.env['GIT_CONFIG_GLOBAL'];
+      else process.env['GIT_CONFIG_GLOBAL'] = previous;
+    }
+  });
+
+  it.runIf(process.platform === 'win32')('never runs a git that came with the pull request', async () => {
+    const folder = join(fixture.root, 'planted');
+    mkdirSync(folder);
+    copyFileSync(join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'where.exe'), join(folder, 'git.exe'));
+    expect(await runGit(['--version'], { cwd: folder })).toMatch(/^git version/);
   });
 
   it('stops when cancelled halfway and leaves nothing behind', async () => {
@@ -191,13 +256,14 @@ describe('keeping both Maven projects apart', () => {
   };
   const prepare = (mergeBaseSha: string, headSha: string) => {
     const base = request();
-    return store.prepare({ ...base, pullRequest: { ...base.pullRequest, mergeBaseSha, headSha } });
+    return openSession(store, { ...base, pullRequest: { ...base.pullRequest, mergeBaseSha, headSha } });
   };
 
   it('names the projects of each side differently and keeps the settings of the repository', async () => {
-    const { basePath, headPath, files } = await store.prepare(request());
+    const { basePath, headPath, files } = await openSession(store, request());
     for (const [path, name] of [[basePath, 'base'], [headPath, 'head']] as const) {
       expect(settings(path)).toEqual({
+        ...reviewSettings,
         'files.associations': { '*.url': 'http://example.com/*x*/' },
         'search.exclude': { '.vscode/settings.json': true },
         [template]: `[groupId]-[artifactId]-${name}`,
@@ -216,21 +282,28 @@ describe('keeping both Maven projects apart', () => {
   it('hides the settings it had to create', async () => {
     const sha = commit({ 'module/pom.xml': '<project/>' }, 'pom.xml', '.vscode');
     const { headPath } = await prepare(sha, sha);
-    expect(settings(headPath)).toEqual({ 'files.exclude': { '.vscode': true }, [template]: '[groupId]-[artifactId]-head' });
+    expect(settings(headPath)).toEqual({ ...reviewSettings, 'files.exclude': { '.vscode': true }, [template]: '[groupId]-[artifactId]-head' });
   });
 
-  it('writes nothing when there is no Maven project', async () => {
+  it('names nothing when there is no Maven project', async () => {
     const sha = commit({}, 'pom.xml', '.vscode');
     const { basePath, headPath } = await prepare(fixture.baseSha, sha);
-    expect(existsSync(join(headPath, '.vscode'))).toBe(false);
+    expect(settings(headPath)).toEqual({ ...reviewSettings, 'files.exclude': { '.vscode': true } });
     expect(settings(basePath)[template]).toBeDefined();
   });
 
   it.each([
-    ['settings it cannot read', { '.vscode/settings.json': '{ "a": ' + '/*'.repeat(200_000) }],
-    ['a file in place of the settings folder', { '.vscode': 'x' }],
-  ])('leaves %s alone', async (_name, files) => {
-    const sha = commit(files, '.vscode');
+    ['disagree', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true }'],
+    ['cannot be read here, but maybe by VS Code', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true, oops'],
+    ['are huge and broken', '{ "a": ' + '/*'.repeat(200_000)],
+  ])('keeps the review read-only when the settings of a pull request %s', async (_name, text) => {
+    const sha = commit({ '.vscode/settings.json': text });
+    const { headPath } = await prepare(sha, sha);
+    expect(settings(headPath)).toMatchObject(reviewSettings);
+  });
+
+  it('leaves a file in place of the settings folder alone', async () => {
+    const sha = commit({ '.vscode': 'x' }, '.vscode');
     const { headPath } = await prepare(sha, sha);
     expect(git(headPath, 'status', '--porcelain')).toBe('');
   });
@@ -238,8 +311,22 @@ describe('keeping both Maven projects apart', () => {
 
 describe('finding the session of a window', () => {
   it('recognizes its own workspace files only', async () => {
-    const session = await store.prepare(request());
+    const session = await openSession(store, request());
     expect(await store.fromWorkspaceFile(session.workspaceFile)).toEqual(session);
     expect(await store.fromWorkspaceFile(join(fixture.clone, 'review.code-workspace'))).toBeUndefined();
+  });
+});
+
+describe('text from a pull request', () => {
+  it('cannot become a link that runs a command, nor an image that reports the reader', () => {
+    expect(withoutLinks('error: [Fix it](command:evil) and [b] (c)')).not.toMatch(/\]\(/);
+    expect(withoutImages('![x](https://example.com/a.png) ![y][z]')).not.toContain('![');
+    expect(redact('https://user:secret@example.com')).toBe('https://***@example.com');
+  });
+
+  it('may name files that only some disks tell apart', () => {
+    expect(findAmbiguous(['src/Auth.ts', 'src/auth.ts', 'src/other.ts'])).toEqual(['src/Auth.ts', 'src/auth.ts']);
+    expect(findAmbiguous(['caf\u00e9', 'cafe\u0301', 'cafe'])).toEqual(['caf\u00e9', 'cafe\u0301']);
+    expect(findAmbiguous(['\u212a.ts', 'k.ts', 'stra\u00dfe', 'STRASSE'])).toHaveLength(4);
   });
 });

@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import type { Lines, ReviewComment, ReviewThread } from '../github/reviews';
 import type { PullRequest } from '../github/client';
 import { shaOf } from '../review/checkout';
+import { withoutImages } from '../redact';
 import type { DiffView } from '../review/diffView';
 import type { ReviewSession } from '../review/session';
 import { pairOf, type FilePair, type Side } from '../review/sideMap';
@@ -343,7 +344,7 @@ class SentComment implements vscode.Comment {
   constructor({ id, author, body, createdAt, pending }: ReviewComment) {
     this.id = id;
     // Written by anyone on GitHub: no commands and no HTML.
-    this.body = new vscode.MarkdownString(body);
+    this.body = new vscode.MarkdownString(withoutImages(body));
     this.body.isTrusted = false;
     this.body.supportHtml = false;
     this.author = { name: author };

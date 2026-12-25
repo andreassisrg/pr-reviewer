@@ -145,7 +145,7 @@ async function main(): Promise<void> {
   const vscodeExecutablePath = await downloadAndUnzipVSCode(process.env['VSCODE_TEST_VERSION'] ?? 'stable');
 
   const inTurn = limiter(Math.max(2, Math.floor(availableParallelism() / 2)));
-  const launch = (stage: string, target: string, userData = 'u', trusted = true, api = '') => inTurn(async () => {
+  const launch = (stage: string, target: string, userData = 'u', trusted = true, api = '', trust = true) => inTurn(async () => {
     const port = await freePort();
     const stopEmulation = emulateFocus(port);
     await runTests({
@@ -163,6 +163,7 @@ async function main(): Promise<void> {
         PR_REVIEWER_TEST: JSON.stringify({
           apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}${api}`,
           fetchUrl: fixture.remote,
+          trust,
         }),
       },
       launchArgs: [target, '--disable-extensions', '--user-data-dir', join(fixture.root, userData), `--remote-debugging-port=${port}`],
@@ -173,6 +174,11 @@ async function main(): Promise<void> {
     const opened = await Promise.allSettled([launch('open', fixture.clone), launch('list', listClone, 'l')]);
     for (const result of opened) if (result.status === 'rejected') throw result.reason;
     const workspaceFile = readFileSync(resultFile, 'utf8');
+    await launch('inherited', workspaceFile, 'u', true, '', false);
+    // The copies share one repository, so its files are checked out before.
+    const sessions = new SessionStore(join(fixture.root, 'u', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'));
+    const entered = await sessions.enter((await sessions.fromWorkspaceFile(workspaceFile))!);
+    await entered?.lease.release();
     const copyTo = (userData: string) => {
       const copied = join(fixture.root, userData);
       cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });

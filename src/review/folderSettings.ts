@@ -1,10 +1,21 @@
 import { mkdir, readFile, rm, rmdir, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { git } from '../git/git';
-import type { Side } from '../review/sideMap';
+import type { Side } from './sideMap';
 
 const settingsPath = '.vscode/settings.json';
 const template = 'java.import.maven.projectNameTemplate';
+
+/** What the review window relies on. */
+export const reviewSettings = {
+  'files.readonlyInclude': { '**': true },
+  'files.readonlyExclude': {},
+  'git.enabled': false,
+  'diffEditor.renderSideBySide': true,
+  'diffEditor.useInlineViewWhenSpaceIsLimited': false,
+  'diffEditor.hideUnchangedRegions.enabled': false,
+  'diffEditor.ignoreTrimWhitespace': false,
+};
 
 /** Whether the file on disk may differ from the one the repository tracks. File systems may ignore case. */
 export function isExtendedByReview(path: string): boolean {
@@ -12,24 +23,26 @@ export function isExtendedByReview(path: string): boolean {
 }
 
 /**
+ * The settings of a folder win over the ones of the window, so a pull request could undo what the review relies on.
+ *
  * The Java extension skips a Maven project whose name it already imported, and both sides have the same
  * names. It only reads the setting that tells them apart from the settings of each folder.
  */
-export async function separateMavenProjects(worktree: string, side: Side, signal?: AbortSignal): Promise<void> {
-  if (!(await git(['ls-files', '-z', '--', ':(glob)**/pom.xml'], { cwd: worktree, signal }))) return;
+export async function applySettings(worktree: string, side: Side): Promise<void> {
   const folder = join(worktree, '.vscode');
   const file = join(worktree, settingsPath);
   const [folderInfo, fileInfo] = await Promise.all([folder, file].map((path) => stat(path).catch(() => undefined)));
   if ((folderInfo && !folderInfo.isDirectory()) || (fileInfo && !fileInfo.isFile())) return;
 
-  const own = fileInfo ? parseSettings(await readFile(file, 'utf8')) : {};
-  if (!own) return;
+  // VS Code may still understand part of a file that cannot be read here, so that one is replaced.
+  const own = (fileInfo && parseSettings(await readFile(file, 'utf8'))) ?? {};
+  const isMaven = (await git(['ls-files', '-z', '--', ':(glob)**/pom.xml'], { cwd: worktree })) !== '';
   const name = typeof own[template] === 'string' && own[template] ? own[template] : '[groupId]-[artifactId]';
   const hidden = fileInfo
     ? { 'search.exclude': { ...(own['search.exclude'] as object | undefined), [settingsPath]: true } }
     : { 'files.exclude': { [folderInfo ? settingsPath : '.vscode']: true } };
   await mkdir(folder, { recursive: true });
-  await writeFile(file, JSON.stringify({ ...own, ...hidden, [template]: `${name}-${side}` }, null, 2));
+  await writeFile(file, JSON.stringify({ ...own, ...hidden, ...reviewSettings, ...(isMaven && { [template]: `${name}-${side}` }) }, null, 2));
 }
 
 /** Removes the settings of the review. Checking out the version again brings back the ones of the repository. */
