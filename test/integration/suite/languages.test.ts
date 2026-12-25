@@ -74,6 +74,15 @@ describe(`navigating ${language} code from either side of the diff`, function ()
       await expectView(`base:${name} | head:${name} @ ${side}:${name}:${lineOf(side, project.main, 'helper()')}`);
     });
 
+    const { library } = project;
+    if (library) {
+      it(`goes to another module on the ${side} side`, async () => {
+        await openAt(side, library.user, 'run()');
+        await run('editor.action.revealDefinition');
+        await expectView(`base:Tool.java | head:Tool.java @ ${side}:Tool.java:${lineOf(side, library.path, 'run()')}`);
+      });
+    }
+
     if (!project.mixesSides) continue;
 
     it(`lists several references of the ${side} side`, async () => {

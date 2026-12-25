@@ -16,15 +16,17 @@ export interface Project {
   only: Record<'base' | 'head', { path: string; created: string; type: string; method: string }>;
   call: string;
   mixesSides?: boolean;
+  /** Code in another module of the same build, which exists on both sides. */
+  library?: { user: string; path: string };
 }
 
 /** Long enough for git not to take one implementation for a renamed version of the other. */
 const text = (name: string) => `${name} `.repeat(40);
 
-function java(folder: string, extra: Files): Project {
+function java(folder: string, extra: Files | ((name: string) => Files)): Project {
   const source = `${folder}src/main/java/demo`;
   const side = (name: string) => ({
-    ...extra,
+    ...(typeof extra === 'function' ? extra(name) : extra),
     [`${source}/Main.java`]: `package demo;\n\npublic class Main {\n  Greeter greeter = new ${name}Greeter();\n  String greeting = greeter.greet();\n  int number = Shared.helper();\n}\n`,
     [`${source}/Greeter.java`]: 'package demo;\n\npublic interface Greeter {\n  String greet();\n}\n',
     [`${source}/${name}Greeter.java`]: `package demo;\n\npublic class ${name}Greeter implements Greeter {\n  public String greet() {\n    return "${text(name)}";\n  }\n}\n`,
@@ -40,6 +42,25 @@ function java(folder: string, extra: Files): Project {
     only: { base: only('Legacy'), head: only('Modern') },
     call: 'greet()',
     mixesSides: true,
+  };
+}
+
+/** Two modules, with the same names on both sides. The pull request moves `run` further down. */
+function mavenModules(): Project {
+  const pom = (content: string) => `<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion>${content}</project>\n`;
+  const names = (id: string) => `<groupId>demo</groupId><artifactId>${id}</artifactId><version>1</version>`;
+  const user = 'app/src/main/java/demo/User.java';
+  const path = 'lib/src/main/java/library/Tool.java';
+  return {
+    ...java('app/', (name) => ({
+      'pom.xml': pom(`${names('parent')}<packaging>pom</packaging><modules><module>lib</module><module>app</module></modules>` +
+        '<properties><maven.compiler.release>17</maven.compiler.release></properties>'),
+      'lib/pom.xml': pom(`<parent>${names('parent')}</parent><artifactId>lib</artifactId>`),
+      'app/pom.xml': pom(`<parent>${names('parent')}</parent><artifactId>app</artifactId><dependencies><dependency>${names('lib')}</dependency></dependencies>`),
+      [user]: 'package demo;\n\npublic class User {\n  int number = library.Tool.run();\n}\n',
+      [path]: `package library;\n\npublic class Tool {\n${name === 'Modern' ? '  // Added\n'.repeat(5) : ''}  public static int run() {\n    return 1;\n  }\n}\n`,
+    })),
+    library: { user, path },
   };
 }
 
@@ -92,6 +113,7 @@ export const projects = {
       '<artifactId>app</artifactId><version>1</version><properties><maven.compiler.release>17</maven.compiler.release></properties></project>\n',
     '.vscode/settings.json': committedSettings,
   }),
+  'maven-modules': mavenModules(),
   gradle: java('core/', {
     'settings.gradle': `rootProject.name = 'demo'\ninclude 'core'\nnew File(rootDir, '${buildMarker}').text = ''\n`,
     'core/build.gradle': "plugins { id 'java-library' }\n",

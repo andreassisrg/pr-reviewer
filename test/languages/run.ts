@@ -147,7 +147,7 @@ function stop(root: string): void {
 async function main(): Promise<void> {
   rmSync(logs, { recursive: true, force: true });
   mkdirSync(logs, { recursive: true });
-  const all: Stage[] = ['gradle', 'go', 'python', 'maven', 'restricted'];
+  const all: Stage[] = ['gradle', 'go', 'python', 'maven', 'maven-modules', 'restricted'];
   const queue = process.argv.length > 2 ? all.filter((stage) => process.argv.includes(stage)) : all;
   let failed = queue.length === 0;
   const vscodeExecutablePath = await downloadAndUnzipVSCode(process.env['VSCODE_TEST_VERSION'] ?? 'stable');

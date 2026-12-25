@@ -44,7 +44,7 @@ export async function startReviewWindow(
   );
   const submit = new SubmitReview(session.pullRequest, conversation, comments, report);
   context.subscriptions.push(submit.register());
-  context.subscriptions.push(view.register(), new Navigator(view).register());
+  context.subscriptions.push(view.register(), new Navigator(view, session).register());
   const changedFiles = new ChangedFilesView(session.files, view);
   const overview = new Overview(session, environment, log);
   context.subscriptions.push(registerLinks(), changedFiles.register(), overview.register());

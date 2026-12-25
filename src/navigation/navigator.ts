@@ -1,8 +1,10 @@
 import * as vscode from 'vscode';
 import { suggestExtension } from '../languages/suggestExtension';
 import type { DiffView } from '../review/diffView';
+import type { ReviewSession } from '../review/session';
 import type { Side } from '../review/sideMap';
-import { locationsOnSide, type ProviderResult } from './locations';
+import { findCounterparts } from './counterparts';
+import { locationsOnSide, toLocations, type ProviderResult } from './locations';
 
 interface Target {
   /** The native command, replaced so that its shortcuts and menus open diffs. */
@@ -32,7 +34,7 @@ export class Navigator {
   /** The side navigation started from, still relevant while reading library code outside the review. */
   private side: Side | undefined;
 
-  constructor(private readonly view: DiffView) {}
+  constructor(private readonly view: DiffView, private readonly session: ReviewSession) {}
 
   register(): vscode.Disposable {
     return vscode.Disposable.from(
@@ -47,11 +49,10 @@ export class Navigator {
     const position = editor.selection.active;
     this.side = this.view.sideOf(uri) ?? this.side;
 
-    const results = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Finding ${target.name}...` }, () =>
-      vscode.commands.executeCommand<ProviderResult>(target.provider, uri, position));
+    const { locations, all } = await vscode.window.withProgress({ location: vscode.ProgressLocation.Window, title: `Finding ${target.name}...` }, () =>
+      this.find(target, uri, position));
     if (vscode.window.activeTextEditor !== editor || !editor.selection.active.isEqual(position)) return;
 
-    const locations = locationsOnSide(results, this.side, this.view.map);
     const isHere = (location: vscode.Location) => location.uri.toString() === uri.toString() && location.range.contains(position);
     const elsewhere = locations.filter((location) => !isHere(location));
     const [only] = elsewhere;
@@ -65,12 +66,25 @@ export class Navigator {
       return;
     }
     if (elsewhere.length === 1) return this.view.reveal(only);
-    if (locations.length === new Set((results ?? []).map(key)).size) {
+    if (all) {
       await vscode.commands.executeCommand(target.peek);
       return;
     }
     // The native peek cannot leave out the other version, so list the results of this side.
     await this.pick(target, elsewhere);
+  }
+
+  /** Finds the results of the current side, and tells whether they are all there is. */
+  private async find(target: Target, uri: vscode.Uri, position: vscode.Position): Promise<{ locations: vscode.Location[]; all: boolean }> {
+    const { side } = this;
+    const { map } = this.view;
+    const results = await vscode.commands.executeCommand<ProviderResult>(target.provider, uri, position);
+    const found = toLocations(results);
+    const locations = locationsOnSide(results, side, map);
+    if (locations.length === 0 && side && target !== references) {
+      return { locations: locationsOnSide(await findCounterparts(found, side, this.session, this.view), side, map), all: false };
+    }
+    return { locations, all: locations.length === new Set(found.map(key)).size };
   }
 
   private async pick(target: Target, locations: vscode.Location[]): Promise<void> {
@@ -85,7 +99,6 @@ export class Navigator {
   }
 }
 
-function key(result: vscode.Location | vscode.LocationLink): string {
-  const [uri, range] = 'targetUri' in result ? [result.targetUri, result.targetSelectionRange ?? result.targetRange] : [result.uri, result.range];
+function key({ uri, range }: vscode.Location): string {
   return `${uri.toString()}#${range.start.line}:${range.start.character}`;
 }

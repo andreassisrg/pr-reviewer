@@ -117,4 +117,43 @@ describe('navigating from either side of the diff', () => {
     assert.match(messages[0] ?? '', /Go extension/);
     assert.ok((await vscode.commands.getCommands()).includes('extension.open'));
   });
+
+  describe('with results that the language extension takes from the other version', () => {
+    const at = (target: vscode.Uri, line: number, character = 0) => new vscode.Location(target, new vscode.Position(line, character));
+    const go = async (side: 'base' | 'head', result: vscode.Location) => {
+      const provider = vscode.languages.registerDefinitionProvider({ pattern: '**/README.md' }, { provideDefinition: () => result });
+      try {
+        await openAt(side, 'README.md', 'base');
+        await run('editor.action.revealDefinition');
+        await pause(500);
+      } finally {
+        provider.dispose();
+      }
+    };
+
+    it('shows the same line of a renamed file', async () => {
+      await go('base', at(uri('head', 'src/after.ts'), 2));
+      await expectView('base:before.ts | head:after.ts @ base:before.ts:2');
+    });
+
+    it('finds the declaration by its name when its line changed', async () => {
+      await go('base', at(uri('head', 'src/main.ts'), 2, 13));
+      await expectView('base:main.ts | head:main.ts @ base:main.ts:2');
+    });
+
+    it('stays when the code does not exist on this side', async () => {
+      await go('base', at(uri('head', 'src/modern.ts'), far));
+      await expectView('base:README.md | head:README.md @ base:README.md:0');
+    });
+
+    it('shows the source of a compiled class', async () => {
+      const compiled = vscode.workspace.registerTextDocumentContentProvider('jdt', { provideTextDocumentContent: () => 'function modern();\n' });
+      try {
+        await go('head', at(vscode.Uri.parse('jdt://contents/classes/src/modern.ts?=demo'), 0, 9));
+        await expectView(`empty | head:modern.ts @ head:modern.ts:${far}`);
+      } finally {
+        compiled.dispose();
+      }
+    });
+  });
 });
