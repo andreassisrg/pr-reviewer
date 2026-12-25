@@ -7,6 +7,7 @@ import { emulateFocus, freePort } from './focus';
 import { SessionStore } from '../../src/review/session';
 import { createFixture, git, removeFixture } from '../fixtures';
 import { createMonorepo, monorepoRequest } from '../monorepo';
+import { FakeReviews } from './fakeReviews';
 
 async function main(): Promise<void> {
   const fixture = createFixture();
@@ -22,7 +23,12 @@ async function main(): Promise<void> {
     unauthorized: [401, {}], sso: [403, { 'x-github-sso': 'required' }], rateLimit: [429, {}],
     forbidden: [403, {}], notFound: [404, {}], server: [502, {}],
   };
+  const reviews = new FakeReviews(fixture.headSha);
   const server = createServer((request, response) => {
+    if (request.url?.startsWith('/reviews/')) {
+      void reviews.handle(request, response);
+      return;
+    }
     if (request.url?.startsWith('/test/')) {
       mode = request.url.slice('/test/'.length);
       response.end();
@@ -56,7 +62,7 @@ async function main(): Promise<void> {
   // Downloaded once up front: parallel launches would extract over each other.
   const vscodeExecutablePath = await downloadAndUnzipVSCode(process.env['VSCODE_TEST_VERSION'] ?? 'stable');
 
-  const launch = async (stage: string, target: string, userData = 'u', trusted = true) => {
+  const launch = async (stage: string, target: string, userData = 'u', trusted = true, api = '') => {
     const port = await freePort();
     const stopEmulation = emulateFocus(port);
     await runTests({
@@ -71,7 +77,7 @@ async function main(): Promise<void> {
         npm_config_offline: 'true',
         npm_config_cache: join(monorepo.root, 'npm-cache'),
         PR_REVIEWER_TEST: JSON.stringify({
-          apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+          apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}${api}`,
           fetchUrl: fixture.remote,
         }),
       },
@@ -83,14 +89,17 @@ async function main(): Promise<void> {
     const opened = await Promise.allSettled([launch('open', fixture.clone), launch('list', listClone, 'l')]);
     for (const result of opened) if (result.status === 'rejected') throw result.reason;
     const workspaceFile = readFileSync(resultFile, 'utf8');
-    const copied = join(fixture.root, 'r');
-    cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });
-    const restricted = join(copied, relative(join(fixture.root, 'u'), workspaceFile));
+    const copyTo = (userData: string) => {
+      const copied = join(fixture.root, userData);
+      cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });
+      return join(copied, relative(join(fixture.root, 'u'), workspaceFile));
+    };
     const dependencies = await new SessionStore(join(fixture.root, 'd', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
       .prepare(monorepoRequest(monorepo));
     const results = await Promise.allSettled([
       launch('review', workspaceFile).then(() => launch('navigation', workspaceFile)),
-      launch('restricted', restricted, 'r', false),
+      launch('restricted', copyTo('r'), 'r', false),
+      launch('comments', copyTo('c'), 'c', false, '/reviews'),
       launch('dependencies', dependencies.workspaceFile, 'd'),
     ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;

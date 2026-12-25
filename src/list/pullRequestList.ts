@@ -26,6 +26,7 @@ const errorLabels: Record<GitHubErrorKind, string> = {
   rateLimit: 'GitHub request limit reached',
   forbidden: 'Permission denied',
   notFound: 'Repository not found on GitHub',
+  rejected: 'Request rejected by GitHub',
   server: 'Unexpected GitHub response',
   offline: 'GitHub is unreachable',
 };

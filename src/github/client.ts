@@ -1,7 +1,14 @@
 import type { RepositoryId } from './remote';
+import {
+  addThreadMutation, commentsQuery, replyMutation, resolveMutation, reviewQuery, startReviewMutation, threadPosition, toReviewState,
+  toReviewThread, unresolveMutation, type CommentNode, type NewThread, type Page, type ReviewResponse, type ReviewState, type ReviewThread,
+} from './reviews';
 
-export interface PullRequest extends RepositoryId {
+export interface PullRequestId extends RepositoryId {
   number: number;
+}
+
+export interface PullRequest extends PullRequestId {
   title: string;
   author: string;
   url: string;
@@ -19,7 +26,7 @@ export interface PullRequestSummary {
 export type PullRequestGroup = 'review' | 'mine' | 'all';
 export type PullRequestGroups = Record<PullRequestGroup, PullRequestSummary[]>;
 
-export type GitHubErrorKind = 'unauthorized' | 'sso' | 'rateLimit' | 'forbidden' | 'notFound' | 'server' | 'offline';
+export type GitHubErrorKind = 'unauthorized' | 'sso' | 'rateLimit' | 'forbidden' | 'notFound' | 'rejected' | 'server' | 'offline';
 
 const messages: Record<GitHubErrorKind, string> = {
   unauthorized: 'Your GitHub session is no longer valid. Sign in again.',
@@ -27,6 +34,7 @@ const messages: Record<GitHubErrorKind, string> = {
   rateLimit: 'GitHub is limiting requests right now. Wait a few minutes and try again.',
   forbidden: 'Your GitHub account does not have permission to do this.',
   notFound: 'GitHub could not find this. Check that it exists and that your account has access to it.',
+  rejected: 'GitHub did not accept this request.',
   server: 'GitHub returned an unexpected response. Try again in a moment.',
   offline: 'Could not reach GitHub. Check your connection and try again.',
 };
@@ -56,6 +64,11 @@ interface ListedPullResponse {
   requested_reviewers?: { login: string }[];
   requested_teams?: unknown[];
   base: { repo: { full_name: string } };
+}
+
+interface GraphQLError {
+  type?: string;
+  extensions?: { code?: string; saml_failure?: boolean };
 }
 
 const requestTimeout = 30_000;
@@ -112,6 +125,101 @@ export class GitHubClient {
     };
   }
 
+  async getReviewState(pull: PullRequestId): Promise<ReviewState> {
+    return toReviewState(await this.reviewPage(pull, false));
+  }
+
+  async getReview(pull: PullRequestId): Promise<{ state: ReviewState; threads: ReviewThread[] }> {
+    const threads: ReviewThread[] = [];
+    for (let after: string | null = null; ; ) {
+      const page: ReviewResponse = await this.reviewPage(pull, true, after);
+      const listed = page.repository.pullRequest.reviewThreads;
+      for (const node of listed?.nodes ?? []) {
+        threads.push(toReviewThread(node, [...node.comments.nodes, ...(await this.remainingComments(node.id, node.comments))]));
+      }
+      if (!listed?.pageInfo.hasNextPage) return { state: toReviewState(page), threads };
+      after = listed.pageInfo.endCursor;
+    }
+  }
+
+  /** Publishes a comment on a commit right away. GitHub refuses this while the account has a pending review. */
+  async addComment({ owner, repo, number }: PullRequestId, commitSha: string, thread: NewThread, body: string): Promise<string> {
+    const position = threadPosition(thread);
+    const { body: created } = await this.request<{ node_id: string }>(
+      `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${number}/comments`,
+      {
+        body, commit_id: commitSha, path: thread.path,
+        ...(position
+          ? { side: position.side, line: position.line, ...(position.start && { start_line: position.start, start_side: position.side }) }
+          : { subject_type: 'file' }),
+      },
+    );
+    return created.node_id;
+  }
+
+  /**
+   * Creates a pending review on a commit, optionally with its first comment, positioned on that same commit.
+   * File comments cannot be created this way.
+   */
+  async startReview(pullRequestId: string, commitSha: string, thread?: NewThread, body?: string): Promise<{ id: string; commentId?: string }> {
+    const position = thread && threadPosition(thread);
+    const threads = position && [{ path: thread.path, body, ...graphqlPosition(position) }];
+    const { addPullRequestReview: added } = await this.graphql<{
+      addPullRequestReview: { pullRequestReview: { id: string; comments: { nodes: { id: string }[] } } | null } | null;
+    }>(startReviewMutation, { input: { pullRequestId, commitOID: commitSha, threads } });
+    if (!added?.pullRequestReview) throw new GitHubError('rejected');
+    return { id: added.pullRequestReview.id, commentId: added.pullRequestReview.comments.nodes[0]?.id };
+  }
+
+  /** Adds a thread to a pending review. GitHub positions it on the latest commit, whatever commit the review is on. */
+  async addThread(reviewId: string, thread: NewThread, body: string): Promise<string> {
+    const position = threadPosition(thread);
+    const input = { pullRequestReviewId: reviewId, path: thread.path, body, ...(position ? graphqlPosition(position) : { subjectType: 'FILE' }) };
+    const { addPullRequestReviewThread: added } = await this.graphql<{
+      addPullRequestReviewThread: { thread: { comments: { nodes: { id: string }[] } } | null } | null;
+    }>(addThreadMutation, { input });
+    // GitHub answers a position it does not accept with an empty result instead of an error.
+    const id = added?.thread?.comments.nodes[0]?.id;
+    if (!id) throw new GitHubError('rejected');
+    return id;
+  }
+
+  /** Without a review the reply is published, unless the account has a pending review, which then receives it. */
+  async reply(threadId: string, body: string, reviewId?: string): Promise<string> {
+    const { addPullRequestReviewThreadReply: added } = await this.graphql<{
+      addPullRequestReviewThreadReply: { comment: { id: string } | null } | null;
+    }>(replyMutation, { input: { pullRequestReviewThreadId: threadId, pullRequestReviewId: reviewId, body } });
+    if (!added?.comment) throw new GitHubError('rejected');
+    return added.comment.id;
+  }
+
+  async setResolved(threadId: string, resolved: boolean): Promise<void> {
+    await this.graphql(resolved ? resolveMutation : unresolveMutation, { input: { threadId } });
+  }
+
+  private reviewPage({ owner, repo, number }: PullRequestId, threads: boolean, after?: string | null): Promise<ReviewResponse> {
+    return this.graphql<ReviewResponse>(reviewQuery, { owner, repo, number, threads, after });
+  }
+
+  private async remainingComments(thread: string, { pageInfo }: Page<CommentNode>): Promise<CommentNode[]> {
+    const comments: CommentNode[] = [];
+    while (pageInfo.hasNextPage) {
+      const { node } = await this.graphql<{ node: { comments: Page<CommentNode> } | null }>(commentsQuery, { thread, after: pageInfo.endCursor });
+      if (!node) break; // Deleted meanwhile.
+      comments.push(...node.comments.nodes);
+      pageInfo = node.comments.pageInfo;
+    }
+    return comments;
+  }
+
+  private async graphql<T>(query: string, variables: object): Promise<T> {
+    const { body } = await this.request<{ data?: T | null; errors?: GraphQLError[] }>('/graphql', { query, variables });
+    const [error] = body.errors ?? [];
+    if (error) throw new GitHubError(graphqlErrorKind(error));
+    if (!body.data) throw new GitHubError('server');
+    return body.data;
+  }
+
   private async getPages<T>(path: string): Promise<T[]> {
     const pages: T[] = [];
     for (let more = true; more; ) {
@@ -126,15 +234,18 @@ export class GitHubClient {
     return (await this.request<T>(path)).body;
   }
 
-  private async request<T>(path: string): Promise<{ body: T; hasNext: boolean }> {
+  private async request<T>(path: string, payload?: object): Promise<{ body: T; hasNext: boolean }> {
     const token = await this.getToken();
     let response: Response;
     try {
       response = await this.fetcher(this.apiUrl + path, {
         signal: AbortSignal.timeout(requestTimeout),
+        method: payload ? 'POST' : 'GET',
+        body: payload && JSON.stringify(payload),
         headers: {
           Accept: 'application/vnd.github+json',
           Authorization: `Bearer ${token}`,
+          ...(payload && { 'Content-Type': 'application/json' }),
           'User-Agent': 'vscode-pr-reviewer',
           'X-GitHub-Api-Version': '2022-11-28',
         },
@@ -159,5 +270,22 @@ function errorKind({ status, headers }: Response): GitHubErrorKind {
     const limited = headers.get('x-ratelimit-remaining') === '0' || headers.has('retry-after');
     return limited ? 'rateLimit' : 'forbidden';
   }
+  if (status === 422) return 'rejected';
   return status === 404 ? 'notFound' : 'server';
+}
+
+/** GraphQL reports most problems inside a successful response. */
+function graphqlErrorKind({ type, extensions }: GraphQLError): GitHubErrorKind {
+  if (extensions?.saml_failure) return 'sso';
+  switch (type ?? extensions?.code) {
+    case 'RATE_LIMITED': case 'RATE_LIMIT': return 'rateLimit';
+    case 'FORBIDDEN': case 'INSUFFICIENT_SCOPES': return 'forbidden';
+    case 'NOT_FOUND': return 'notFound';
+    case 'UNPROCESSABLE': case 'VALIDATION': return 'rejected';
+    default: return 'server';
+  }
+}
+
+function graphqlPosition({ side, line, start }: { side: string; line: number; start?: number }) {
+  return { side, line, ...(start && { startLine: start, startSide: side }) };
 }

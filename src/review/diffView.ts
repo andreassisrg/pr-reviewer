@@ -58,10 +58,11 @@ export class DiffView {
     }
   }
 
-  private uri(side: Side, pair: FilePair): vscode.Uri {
+  /** The document of one side of the diff, or an empty one named after `fallback` when that side has no file. */
+  uri(side: Side, pair: FilePair, fallback = pair.base ?? pair.head): vscode.Uri {
     const path = pair[side];
     if (path !== undefined) return vscode.Uri.file(join(side === 'base' ? this.session.basePath : this.session.headPath, path));
-    return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${pair.base ?? pair.head}` });
+    return vscode.Uri.from({ scheme: emptyScheme, path: `/${side}/${fallback}` });
   }
 
   /** Ctrl+click, search and the explorer open plain files, which are replaced by their diff. */

@@ -1,0 +1,469 @@
+{
+ "review": {
+  "data": {
+   "viewer": {
+    "login": "reviewer"
+   },
+   "repository": {
+    "pullRequest": {
+     "id": "pull-1",
+     "headRefOid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+     "reviews": {
+      "nodes": [
+       {
+        "id": "review-1",
+        "viewerDidAuthor": true,
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        "comments": {
+         "totalCount": 3
+        }
+       }
+      ]
+     },
+     "reviewThreads": {
+      "pageInfo": {
+       "hasNextPage": false,
+       "endCursor": "cursor-1"
+      },
+      "nodes": [
+       {
+        "id": "thread-1",
+        "path": "long.txt",
+        "diffSide": "RIGHT",
+        "subjectType": "LINE",
+        "line": 11,
+        "startLine": 11,
+        "originalLine": 11,
+        "originalStartLine": null,
+        "startDiffSide": null,
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": true,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-2"
+         },
+         "nodes": [
+          {
+           "id": "comment-1",
+           "body": "Immediate on the head side",
+           "createdAt": "2026-12-25T13:25:27Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          },
+          {
+           "id": "comment-2",
+           "body": "Reply without review id",
+           "createdAt": "2026-12-25T13:25:51Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          },
+          {
+           "id": "comment-3",
+           "body": "  Draft reply\r\nwith crlf  \n\n",
+           "createdAt": "2026-12-25T13:25:52Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          },
+          {
+           "id": "comment-4",
+           "body": "GraphQL reply without a pending review",
+           "createdAt": "2026-12-25T13:26:25Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          },
+          {
+           "id": "comment-5",
+           "body": "Client: draft reply",
+           "createdAt": "2026-12-25T13:33:43Z",
+           "state": "PENDING",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-2",
+        "path": "long.txt",
+        "diffSide": "LEFT",
+        "subjectType": "LINE",
+        "line": 11,
+        "startLine": 10,
+        "originalLine": 11,
+        "originalStartLine": 10,
+        "startDiffSide": "LEFT",
+        "isOutdated": false,
+        "isResolved": true,
+        "resolvedBy": {
+         "login": "reviewer"
+        },
+        "viewerCanReply": true,
+        "viewerCanResolve": false,
+        "viewerCanUnresolve": true,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-3"
+         },
+         "nodes": [
+          {
+           "id": "comment-6",
+           "body": "Draft on the base side, range",
+           "createdAt": "2026-12-25T13:25:28Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-4",
+        "path": "long.txt",
+        "diffSide": "RIGHT",
+        "subjectType": "LINE",
+        "line": 11,
+        "startLine": 10,
+        "originalLine": 11,
+        "originalStartLine": 10,
+        "startDiffSide": "LEFT",
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": true,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-4"
+         },
+         "nodes": [
+          {
+           "id": "comment-8",
+           "body": "across sides",
+           "createdAt": "2026-12-25T13:25:54Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-6",
+        "path": "long.txt",
+        "diffSide": "RIGHT",
+        "subjectType": "FILE",
+        "line": 1,
+        "startLine": null,
+        "originalLine": 1,
+        "originalStartLine": null,
+        "startDiffSide": null,
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": true,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-5"
+         },
+         "nodes": [
+          {
+           "id": "comment-10",
+           "body": "File-level draft",
+           "createdAt": "2026-12-25T13:25:56Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-8",
+        "path": "ts/src/legacy.ts",
+        "diffSide": "LEFT",
+        "subjectType": "LINE",
+        "line": 3,
+        "startLine": 3,
+        "originalLine": 3,
+        "originalStartLine": null,
+        "startDiffSide": null,
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": true,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-6"
+         },
+         "nodes": [
+          {
+           "id": "comment-12",
+           "body": "left on renamed, old path",
+           "createdAt": "2026-12-25T13:25:58Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-15",
+        "path": "go/main.go",
+        "diffSide": "LEFT",
+        "subjectType": "LINE",
+        "line": 6,
+        "startLine": 5,
+        "originalLine": 6,
+        "originalStartLine": 5,
+        "startDiffSide": "LEFT",
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": true,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-7"
+         },
+         "nodes": [
+          {
+           "id": "comment-19",
+           "body": "Client: published, answer lost",
+           "createdAt": "2026-12-25T13:33:30Z",
+           "state": "SUBMITTED",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       },
+       {
+        "id": "thread-17",
+        "path": "go/modern.go",
+        "diffSide": "RIGHT",
+        "subjectType": "FILE",
+        "line": 1,
+        "startLine": null,
+        "originalLine": 1,
+        "originalStartLine": null,
+        "startDiffSide": null,
+        "isOutdated": false,
+        "isResolved": false,
+        "resolvedBy": null,
+        "viewerCanReply": true,
+        "viewerCanResolve": false,
+        "viewerCanUnresolve": false,
+        "comments": {
+         "pageInfo": {
+          "hasNextPage": false,
+          "endCursor": "cursor-8"
+         },
+         "nodes": [
+          {
+           "id": "comment-21",
+           "body": "Client: draft on a file",
+           "createdAt": "2026-12-25T13:33:39Z",
+           "state": "PENDING",
+           "viewerDidAuthor": true,
+           "author": {
+            "login": "reviewer"
+           },
+           "originalCommit": {
+            "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+           }
+          }
+         ]
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "published": {
+  "node_id": "comment-18"
+ },
+ "publishedWhilePending": {
+  "message": "Validation Failed",
+  "errors": [
+   {
+    "resource": "PullRequestReview",
+    "code": "custom",
+    "field": "user_id",
+    "message": "user_id can only have one pending review per pull request"
+   }
+  ],
+  "documentation_url": "https://docs.github.com/rest/pulls/comments#create-a-review-comment-for-a-pull-request",
+  "status": "422"
+ },
+ "startReview": {
+  "data": {
+   "addPullRequestReview": {
+    "pullRequestReview": {
+     "id": "review-1",
+     "comments": {
+      "nodes": [
+       {
+        "id": "comment-20"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "addThread": {
+  "data": {
+   "addPullRequestReviewThread": {
+    "thread": {
+     "comments": {
+      "nodes": [
+       {
+        "id": "comment-21"
+       }
+      ]
+     }
+    }
+   }
+  }
+ },
+ "addThreadOutsideDiff": {
+  "data": {
+   "addPullRequestReviewThread": {
+    "thread": null
+   }
+  }
+ },
+ "reply": {
+  "data": {
+   "addPullRequestReviewThreadReply": {
+    "comment": {
+     "id": "comment-5"
+    }
+   }
+  }
+ },
+ "resolve": {
+  "data": {
+   "resolveReviewThread": {
+    "thread": {
+     "id": "thread-1"
+    }
+   }
+  }
+ },
+ "secondPendingReview": {
+  "data": {
+   "addPullRequestReview": null
+  },
+  "errors": [
+   {
+    "type": "UNPROCESSABLE",
+    "path": [
+     "addPullRequestReview"
+    ],
+    "locations": [
+     {
+      "line": 1,
+      "column": 45
+     }
+    ],
+    "message": "User can only have one pending review per pull request"
+   }
+  ]
+ },
+ "unknownReview": {
+  "data": {
+   "addPullRequestReviewThread": null
+  },
+  "errors": [
+   {
+    "type": "NOT_FOUND",
+    "path": [
+     "addPullRequestReviewThread"
+    ],
+    "locations": [
+     {
+      "line": 1,
+      "column": 51
+     }
+    ],
+    "message": "Not Found"
+   }
+  ]
+ }
+}
