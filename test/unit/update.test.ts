@@ -291,6 +291,20 @@ describe('finishing a review', () => {
     expect((await store.list()).map((review) => review.session)).toEqual([session]);
   });
 
+  it('removes what a language server wrote after the review was removed', async () => {
+    const session = await openSession(store, request());
+    write(storage, { 'octo-demo-9-0123abcd/base/target/out.txt': 'x', 'unrelated/file.txt': 'x' });
+    await store.sweep();
+    expect(readdirSync(storage).sort()).toEqual([basename(session.root), 'unrelated'].sort());
+  });
+
+  it('leaves a review alone while it is being prepared', async () => {
+    const name = 'octo-demo-9-0123abcd';
+    write(storage, { [`${name}/repo/HEAD`]: 'x' });
+    await withLock(storage, name, () => store.sweep());
+    expect(existsSync(join(storage, name))).toBe(true);
+  });
+
   it('completes a removal that was interrupted', async () => {
     const session = await openSession(store, request());
     write(storage, { [`${basename(session.root)}.removing-1/base/file.txt`]: 'x' });

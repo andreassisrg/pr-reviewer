@@ -185,10 +185,17 @@ export class SessionStore {
     await this.sweep();
   }
 
-  /** Removes the finished sessions that no window shows, and what earlier removals left behind. */
+  /** Removes the finished sessions that no window shows, and what earlier removals or language servers that ended later left behind. */
   async sweep(): Promise<void> {
     const storage = await canonical(this.storagePath);
     const names = await readdir(storage).catch((): string[] => []);
+    for (const name of [...names]) {
+      // Without this file nothing can open it. While it is being prepared, someone has the lock.
+      const isRest = async () => !(await exists(join(storage, name, 'session.json')));
+      if (!isSessionName(name) || !(await isRest()) || (await isHeld(storage, `${name}.lock-`))) continue;
+      await withLock(storage, name, async () => { if (await isRest()) await this.finish({ root: join(storage, name) }); });
+      names.push(name + finished);
+    }
     await Promise.all(names.map(async (entry) => {
       const name = entry.slice(0, -finished.length);
       if (!entry.endsWith(finished) || !isSessionName(name)) return;
