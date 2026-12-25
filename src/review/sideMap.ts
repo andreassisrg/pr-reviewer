@@ -32,14 +32,20 @@ export class SideMap {
     for (const [side, root] of [['base', this.basePath], ['head', this.headPath]] as const) {
       const path = relative(root, fsPath);
       if (path && path !== '..' && !path.startsWith(`..${sep}`) && !isAbsolute(path)) {
-        return { side, path: path.split(sep).join('/') };
+        const location = { side, path: path.split(sep).join('/') };
+        // Installed packages live inside the worktree without being part of the review.
+        return location.path.split('/').includes('node_modules') && !this.changed(location) ? undefined : location;
       }
     }
     return undefined;
   }
 
-  pair({ side, path }: Location): FilePair {
-    return (side === 'base' ? this.byBase : this.byHead).get(path) ?? { base: path, head: path };
+  pair(location: Location): FilePair {
+    return this.changed(location) ?? { base: location.path, head: location.path };
+  }
+
+  private changed({ side, path }: Location): FilePair | undefined {
+    return (side === 'base' ? this.byBase : this.byHead).get(path);
   }
 }
 

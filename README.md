@@ -15,6 +15,20 @@ pull request in the **PR Reviewer** side bar, or run **PR Reviewer: Open Pull Re
 VS Code keeps language extensions off until you trust the review window. A pull request is someone else's code, and
 trusting it lets language extensions analyze it and, for some languages, run it. The extension never decides that for you.
 
+## Dependencies
+
+For JavaScript, TypeScript and Python, each side of the review reuses the packages installed in your clone when its
+lockfile is the same. Otherwise the extension offers to install them inside the review's own folder. It always asks
+first and shows the exact commands, because installing third-party code can run scripts on your machine.
+**PR Reviewer: Install Dependencies...** brings the question back.
+
+- Packages of a monorepo resolve to the version of the side you are on. An installed library that itself imports one
+  of them still sees the copy in your clone, and so does a Python project installed in editable mode when the review
+  does not contain the module at the top level.
+- Workspace packages whose types come from a build are not resolved, because the review does not run builds.
+- One Python environment is used per side, the one of the topmost project.
+- JavaScript projects without a lockfile are left as they are.
+
 ## Development
 
 - `npm run lint`

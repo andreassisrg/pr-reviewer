@@ -18,6 +18,10 @@ describe('SideMap', () => {
     expect(map.locate(join(root, 'head', '..', 'other.ts'))).toBeUndefined();
   });
 
+  it('treats installed packages as libraries', () => {
+    expect(map.locate(join(root, 'head', 'packages', 'app', 'node_modules', 'left', 'index.d.ts'))).toBeUndefined();
+  });
+
   it.each([
     ['modified', 'head', 'src/main.ts', 'src/main.ts', 'src/main.ts'],
     ['unchanged', 'base', 'src/shared.ts', 'src/shared.ts', 'src/shared.ts'],

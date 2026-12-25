@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { DependencySetup } from './dependencies/dependencySetup';
 import { createEnvironment } from './environment';
 import { signInAgain } from './github/auth';
 import { GitHubClient, GitHubError } from './github/client';
@@ -8,7 +9,10 @@ import { openPullRequest, type RepositoryChoice } from './review/openPullRequest
 import { startReviewWindow } from './review/reviewWindow';
 import { SessionStore } from './review/session';
 
-export async function activate(context: vscode.ExtensionContext): Promise<{ pullRequests: PullRequestList } | undefined> {
+/** What automated tests can reach, because VS Code offers them no way to see or click it. */
+type TestApi = { pullRequests: PullRequestList } | { dependencies: DependencySetup };
+
+export async function activate(context: vscode.ExtensionContext): Promise<TestApi | undefined> {
   const log = vscode.window.createOutputChannel('PR Reviewer', { log: true });
   const environment = createEnvironment(context);
   const client = new GitHubClient(() => environment.getToken(), environment.apiUrl);
@@ -32,12 +36,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<{ pull
   const session = workspaceFile?.scheme === 'file' ? await store.fromWorkspaceFile(workspaceFile.fsPath) : undefined;
   void vscode.commands.executeCommand('setContext', 'prReviewer.reviewWindow', session !== undefined);
   if (session) {
-    await startReviewWindow(context, session);
-    return undefined;
+    const review = await startReviewWindow(context, session, log);
+    return context.extensionMode === vscode.ExtensionMode.Test ? review : undefined;
   }
   const { list, disposable } = registerPullRequestList(environment, log);
   context.subscriptions.push(disposable);
-  // Tests read the tree through this, because VS Code offers no way to inspect one.
   return context.extensionMode === vscode.ExtensionMode.Test ? { pullRequests: list } : undefined;
 }
 

@@ -47,6 +47,11 @@
         "command": "prReviewer.signIn",
         "title": "Sign In to GitHub",
         "category": "PR Reviewer"
+      },
+      {
+        "command": "prReviewer.installDependencies",
+        "title": "Install Dependencies...",
+        "category": "PR Reviewer"
       }
     ],
     "viewsContainers": {
@@ -89,6 +94,10 @@
         }
       ],
       "commandPalette": [
+        {
+          "command": "prReviewer.installDependencies",
+          "when": "prReviewer.reviewWindow"
+        },
         {
           "command": "prReviewer.refreshPullRequests",
           "when": "!prReviewer.reviewWindow"

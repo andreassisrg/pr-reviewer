@@ -4,10 +4,13 @@ import type { AddressInfo } from 'node:net';
 import { join, relative, resolve } from 'node:path';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 import { emulateFocus, freePort } from './focus';
+import { SessionStore } from '../../src/review/session';
 import { createFixture, git, removeFixture } from '../fixtures';
+import { createMonorepo, monorepoRequest } from '../monorepo';
 
 async function main(): Promise<void> {
   const fixture = createFixture();
+  const monorepo = createMonorepo();
   git(fixture.clone, 'remote', 'set-url', 'origin', 'https://github.com/octo/demo.git');
   const listClone = join(fixture.root, 'list');
   cpSync(fixture.clone, listClone, { recursive: true });
@@ -65,6 +68,8 @@ async function main(): Promise<void> {
       extensionTestsEnv: {
         PR_REVIEWER_STAGE: stage,
         PR_REVIEWER_RESULT: resultFile,
+        npm_config_offline: 'true',
+        npm_config_cache: join(monorepo.root, 'npm-cache'),
         PR_REVIEWER_TEST: JSON.stringify({
           apiUrl: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
           fetchUrl: fixture.remote,
@@ -81,14 +86,18 @@ async function main(): Promise<void> {
     const copied = join(fixture.root, 'r');
     cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });
     const restricted = join(copied, relative(join(fixture.root, 'u'), workspaceFile));
+    const dependencies = await new SessionStore(join(fixture.root, 'd', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
+      .prepare(monorepoRequest(monorepo));
     const results = await Promise.allSettled([
       launch('review', workspaceFile).then(() => launch('navigation', workspaceFile)),
       launch('restricted', restricted, 'r', false),
+      launch('dependencies', dependencies.workspaceFile, 'd'),
     ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
   } finally {
     server.close();
     removeFixture(fixture);
+    removeFixture(monorepo);
   }
 }
 
