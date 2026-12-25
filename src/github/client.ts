@@ -3,6 +3,8 @@ import type { RepositoryId } from './remote';
 import {
   addThreadMutation, commentsQuery, replyMutation, resolveMutation, reviewQuery, startReviewMutation, threadPosition, toReviewState,
   toReviewThread, unresolveMutation, type CommentNode, type NewThread, type Page, type ReviewResponse, type ReviewState, type ReviewThread,
+  deleteReviewMutation, submitNewMutation, submitPendingMutation, submittedReviewsQuery, toSubmittedReview,
+  type ReviewEvent, type SubmittedNode, type SubmittedReview,
 } from './reviews';
 
 export interface PullRequestId extends RepositoryId {
@@ -220,6 +222,35 @@ export class GitHubClient {
 
   async setResolved(threadId: string, resolved: boolean): Promise<void> {
     await this.graphql(resolved ? resolveMutation : unresolveMutation, { input: { threadId } });
+  }
+
+  /** The latest reviews an account submitted, oldest first. */
+  async getSubmittedReviews({ owner, repo, number }: PullRequestId, author: string): Promise<SubmittedReview[]> {
+    const { repository } = await this.graphql<{ repository: { pullRequest: { reviews: { nodes: SubmittedNode[] } } } }>(
+      submittedReviewsQuery, { owner, repo, number, author },
+    );
+    return repository.pullRequest.reviews.nodes.map(toSubmittedReview);
+  }
+
+  /** Submits a pending review with its drafts. It stays on the commit it was started on. */
+  submitPendingReview(reviewId: string, event: ReviewEvent, body: string): Promise<SubmittedReview> {
+    return this.submit(submitPendingMutation, { pullRequestReviewId: reviewId, event, body });
+  }
+
+  /** Submits a review without drafts. GitHub refuses this while the account has a pending review. */
+  submitNewReview(pullRequestId: string, commitSha: string, event: ReviewEvent, body: string): Promise<SubmittedReview> {
+    return this.submit(submitNewMutation, { pullRequestId, commitOID: commitSha, event, body });
+  }
+
+  /** Deletes a pending review and its drafts. GitHub refuses this for a submitted one. */
+  async deletePendingReview(reviewId: string): Promise<void> {
+    await this.graphql(deleteReviewMutation, { input: { pullRequestReviewId: reviewId } });
+  }
+
+  private async submit(mutation: string, input: object): Promise<SubmittedReview> {
+    const { result } = await this.graphql<{ result: { pullRequestReview: SubmittedNode | null } | null }>(mutation, { input });
+    if (!result?.pullRequestReview) throw new GitHubError('rejected');
+    return toSubmittedReview(result.pullRequestReview);
   }
 
   private reviewPage({ owner, repo, number }: PullRequestId, threads: boolean, after?: string | null): Promise<ReviewResponse> {

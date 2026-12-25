@@ -116,6 +116,17 @@
         "title": "Previous Changed File",
         "category": "PR Reviewer",
         "icon": "$(arrow-left)"
+      },
+      {
+        "command": "prReviewer.submitReview",
+        "title": "Submit Review...",
+        "category": "PR Reviewer",
+        "icon": "$(checklist)"
+      },
+      {
+        "command": "prReviewer.discardReview",
+        "title": "Discard Pending Review...",
+        "category": "PR Reviewer"
       }
     ],
     "viewsContainers": {
@@ -187,6 +198,11 @@
           "command": "prReviewer.nextChangedFile",
           "when": "view == prReviewer.changedFiles",
           "group": "navigation@2"
+        },
+        {
+          "command": "prReviewer.submitReview",
+          "when": "(view == workbench.panel.comments || view == prReviewer.overview) && prReviewer.reviewWindow",
+          "group": "navigation"
         }
       ],
       "commandPalette": [
@@ -245,6 +261,14 @@
         {
           "command": "prReviewer.previousChangedFile",
           "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.submitReview",
+          "when": "prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.discardReview",
+          "when": "prReviewer.reviewWindow && prReviewer.pendingReview"
         }
       ],
       "comments/commentThread/context": [
@@ -296,6 +320,13 @@
           "command": "prReviewer.discardComment",
           "when": "commentController == prReviewer.comments && comment == unsent",
           "group": "inline@3"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "prReviewer.submitReview",
+          "when": "isInDiffEditor && prReviewer.reviewWindow",
+          "group": "navigation"
         }
       ]
     },

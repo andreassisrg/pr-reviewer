@@ -1,8 +1,10 @@
-import type { GitHubClient, PullRequest } from '../github/client';
-import type { NewThread, PendingReview, ReviewState, ReviewThread } from '../github/reviews';
+import { isDeepStrictEqual } from 'node:util';
+import { GitHubError, type GitHubClient, type GitHubErrorKind, type PullRequest } from '../github/client';
+import type { NewThread, PendingReview, ReviewEvent, ReviewState, ReviewThread, SubmittedReview } from '../github/reviews';
 
 export type ReviewApi = Pick<GitHubClient,
-  'getReview' | 'getReviewState' | 'addComment' | 'startReview' | 'addThread' | 'reply' | 'setResolved'>;
+  'getReview' | 'getReviewState' | 'addComment' | 'startReview' | 'addThread' | 'reply' | 'setResolved'
+  | 'getSubmittedReviews' | 'submitPendingReview' | 'submitNewReview' | 'deletePendingReview'>;
 
 export type Target = { threadId: string } | NewThread;
 
@@ -14,12 +16,33 @@ export interface OutgoingComment {
   attempt?: { bodies: Set<string>; known: Set<string> };
 }
 
+/** A review on its way to GitHub. Submitting the same object again never submits it twice. */
+export interface OutgoingReview {
+  event: ReviewEvent;
+  body: string;
+  /** What the user was shown when they decided. */
+  basis: ReviewState;
+  /** What was already tried, and the reviews that existed before that. */
+  attempt?: { tried: { event: ReviewEvent; body: string; pendingId?: string }[]; known: Set<string> };
+}
+
 export class CommentError extends Error {
   constructor(message: string) {
     super(message);
     this.name = 'CommentError';
   }
 }
+
+/** Something the user should know about changed before the request was made, so nothing was sent. */
+export class ReviewChangedError extends CommentError {
+  constructor() {
+    super('This pull request or your pending review changed on GitHub in the meantime, so nothing was done. Check it and try again.');
+  }
+}
+
+const submittedStates: Record<ReviewEvent, SubmittedReview['state']> = {
+  APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED',
+};
 
 /** The review threads of a pull request and the account's pending review, as last seen on GitHub. */
 export class Conversation {
@@ -37,6 +60,10 @@ export class Conversation {
   /** The review that drafts go to, including one started on the website. */
   get pending(): PendingReview | undefined {
     return this.state?.pending;
+  }
+
+  get current(): ReviewState | undefined {
+    return this.state;
   }
 
   get viewer(): string | undefined {
@@ -83,6 +110,75 @@ export class Conversation {
       if (thread) Object.assign(thread, { resolved, canResolve: !resolved, canUnresolve: resolved });
       this.changed();
     });
+  }
+
+  /** Submits the pending review, or a new one on the commit under review when there is none. */
+  submit(review: OutgoingReview): Promise<SubmittedReview> {
+    return this.enqueue(async () => {
+      const landed = await this.findSubmitted(review);
+      if (landed) return landed;
+      const state = await this.confirmUnchanged(review.basis);
+      const { event, body } = review;
+      review.attempt ??= {
+        tried: [], known: new Set((await this.api.getSubmittedReviews(this.pullRequest, state.viewer)).map(({ id }) => id)),
+      };
+      review.attempt.tried.push({ event, body, pendingId: state.pending?.id });
+      try {
+        return await (state.pending
+          ? this.api.submitPendingReview(state.pending.id, event, body)
+          : this.api.submitNewReview(state.pullRequestId, this.pullRequest.headSha, event, body));
+      } catch (error) {
+        const arrived = await this.findSubmitted(review).catch((problem: unknown) => {
+          if (problem instanceof CommentError) throw problem;
+          return undefined;
+        });
+        if (arrived) return arrived;
+        await this.load().catch(() => undefined);
+        throw error;
+      }
+    });
+  }
+
+  /** Deletes the pending review and its drafts, provided it is still the one the user was shown. */
+  discardPending(basis: ReviewState): Promise<void> {
+    return this.enqueue(async () => {
+      const state = await this.confirmUnchanged(basis);
+      if (!state.pending) return;
+      const { id } = state.pending;
+      const is = (error: unknown, kind: GitHubErrorKind) => error instanceof GitHubError && error.kind === kind;
+      // When the answer is lost, asking again is safe, and tells more than reading, which may lag behind.
+      const remove = () => this.api.deletePendingReview(id);
+      await remove().catch((error: unknown) => {
+        if (is(error, 'offline')) return remove();
+        throw error;
+      }).catch((error: unknown) => {
+        if (!is(error, 'notFound')) throw error;
+      });
+      this.state = { ...state, pending: undefined };
+      this.changed();
+    });
+  }
+
+  private async confirmUnchanged(basis: ReviewState): Promise<ReviewState> {
+    const state = await this.api.getReviewState(this.pullRequest);
+    if (isDeepStrictEqual(state, basis)) return state;
+    this.state = state;
+    this.changed();
+    throw new ReviewChangedError();
+  }
+
+  private async findSubmitted({ event, body, basis, attempt }: OutgoingReview): Promise<SubmittedReview | undefined> {
+    if (!attempt) return undefined;
+    const reviews = await this.api.getSubmittedReviews(this.pullRequest, basis.viewer);
+    // GitHub may dismiss an approval right after receiving it.
+    const same = (review: SubmittedReview, tried: { event: ReviewEvent; body: string }) =>
+      [submittedStates[tried.event], 'DISMISSED'].includes(review.state) && normalize(review.body) === normalize(tried.body);
+    const landed = reviews.find((review) => !attempt.known.has(review.id) && attempt.tried.some((tried) =>
+      tried.pendingId ? review.id === tried.pendingId : review.commitSha === this.pullRequest.headSha && same(review, tried)));
+    if (!landed || same(landed, { event, body })) return landed;
+    attempt.known.add(landed.id);
+    await this.load().catch(() => undefined);
+    throw new CommentError('GitHub had already received an earlier version of this review. Submit again to send this one as another review.');
   }
 
   private publish({ target, body }: OutgoingComment): Promise<string> {

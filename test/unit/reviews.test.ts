@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Conversation, type OutgoingComment, type ReviewApi } from '../../src/comments/conversation';
+import { Conversation, type OutgoingComment, type OutgoingReview, type ReviewApi } from '../../src/comments/conversation';
 import { GitHubClient, GitHubError } from '../../src/github/client';
-import type { NewThread, ReviewThread } from '../../src/github/reviews';
+import type { NewThread, ReviewEvent, ReviewThread, SubmittedReview } from '../../src/github/reviews';
 
 /** Real answers from GitHub, with names and ids replaced. */
 const recorded = JSON.parse(readFileSync('test/unit/recorded/reviews.json', 'utf8')) as Record<string, unknown> & {
@@ -36,8 +36,8 @@ describe('GitHubClient review threads', () => {
     const { api } = client(recorded.review);
     const { state, threads } = await api.getReview(pull);
     expect(state).toEqual({
-      pullRequestId: 'pull-1', headSha, viewer: 'reviewer',
-      pending: { id: expect.any(String) as string, commitSha: headSha, draftCount: 3 },
+      pullRequestId: 'pull-1', headSha, viewer: 'reviewer', viewerDidAuthor: false, status: 'OPEN',
+      pending: { id: expect.any(String) as string, commitSha: headSha, draftCount: 3, body: '' },
     });
     expect(threads.map(({ path, side, subject, lines }) => [path, side, subject, lines])).toEqual([
       ['long.txt', 'RIGHT', 'line', { start: 11, end: 11 }],
@@ -98,6 +98,25 @@ describe('GitHubClient review threads', () => {
     expect(await failure(api.addThread('review-1', line, 'text'))).toBe('rejected');
   });
 
+  it('submits a pending review, or a new one on the reviewed commit', async () => {
+    const { api, sent } = client(recorded['submitted'] as object, recorded['submitted'] as object);
+    const review = { id: 'review-1', state: 'APPROVED', body: 'text', commitSha: headSha, url: 'https://github.com/octo/demo/pull/7#pullrequestreview-1' };
+    expect(await api.submitPendingReview('review-1', 'APPROVE', 'text')).toEqual(review);
+    expect(await api.submitNewReview('pull-1', headSha, 'APPROVE', 'text')).toEqual(review);
+    expect(sent.map(({ payload }) => payload.variables)).toEqual([
+      { input: { pullRequestReviewId: 'review-1', event: 'APPROVE', body: 'text' } },
+      { input: { pullRequestId: 'pull-1', commitOID: headSha, event: 'APPROVE', body: 'text' } },
+    ]);
+  });
+
+  it('reads submitted reviews, and is refused when submitting one again', async () => {
+    const { api } = client(recorded['submittedReviews'] as object, recorded['submittedAgain'] as object);
+    expect((await api.getSubmittedReviews(pull, 'reviewer')).map(({ id, state }) => [id, state])).toEqual([
+      ['review-0', 'COMMENTED'], ['review-1', 'APPROVED'],
+    ]);
+    expect(await failure(api.submitPendingReview('review-1', 'APPROVE', 'text'))).toBe('rejected');
+  });
+
   it.each([
     ['rejected', recorded['secondPendingReview']],
     ['notFound', recorded['unknownReview']],
@@ -117,7 +136,8 @@ describe('GitHubClient review threads', () => {
 class FakeGitHub implements ReviewApi {
   threads: ReviewThread[] = [];
   headSha = headSha;
-  pending: { id: string; commitSha: string } | undefined;
+  pending: { id: string; commitSha: string; body?: string } | undefined;
+  reviews: SubmittedReview[] = [];
   calls: string[] = [];
   /** Makes the next write fail before or after GitHub handles it. */
   failNext: 'before' | 'after' | undefined;
@@ -154,7 +174,9 @@ class FakeGitHub implements ReviewApi {
   getReviewState = () => {
     if (this.offline) return Promise.reject(new GitHubError('offline'));
     const draftCount = this.threads.flatMap(({ comments }) => comments).filter(({ pending }) => pending).length;
-    return Promise.resolve({ pullRequestId: 'p', headSha: this.headSha, viewer: 'me', pending: this.pending && { ...this.pending, draftCount } });
+    return Promise.resolve({
+      pullRequestId: 'p', headSha: this.headSha, viewer: 'me', viewerDidAuthor: false, status: 'OPEN' as const, pending: this.pending && { body: '', ...this.pending, draftCount },
+    });
   };
   getReview = async () => ({ state: await this.getReviewState(), threads: structuredClone(this.threads) });
   addComment = (_pull: object, _commit: string, thread: NewThread, body: string) => this.write('addComment', () => {
@@ -175,6 +197,30 @@ class FakeGitHub implements ReviewApi {
   setResolved = (threadId: string, resolved: boolean) => this.write('setResolved', () => {
     Object.assign(this.threads.find(({ id }) => id === threadId) ?? {}, { resolved });
   });
+  private submitted(id: string, event: ReviewEvent, body: string, commitSha: string): SubmittedReview {
+    const state = ({ APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED' } as const)[event];
+    const review = { id, state, body, url: `https://github.com/${id}`, commitSha };
+    this.reviews.push(review);
+    return review;
+  }
+
+  getSubmittedReviews = () => (this.offline ? Promise.reject(new GitHubError('offline')) : Promise.resolve(structuredClone(this.reviews)));
+  submitPendingReview = (id: string, event: ReviewEvent, body: string) => this.write('submitPendingReview', () => {
+    if (this.pending?.id !== id) throw new GitHubError('rejected');
+    const { commitSha } = this.pending;
+    this.pending = undefined;
+    for (const comment of this.threads.flatMap(({ comments }) => comments)) comment.pending = false;
+    return this.submitted(id, event, body, commitSha);
+  });
+  submitNewReview = (_pull: string, commitSha: string, event: ReviewEvent, body: string) => this.write('submitNewReview', () => {
+    if (this.pending) throw new GitHubError('rejected');
+    return this.submitted(`new${++this.ids}`, event, body, commitSha);
+  });
+  deletePendingReview = (id: string) => this.write('deletePendingReview', () => {
+    if (this.pending?.id !== id) throw new GitHubError('notFound');
+    this.pending = undefined;
+    this.threads = this.threads.filter(({ comments }) => !comments[0]?.pending);
+  });
 
   get bodies() {
     return this.threads.flatMap(({ comments }) => comments.map(({ body }) => body));
@@ -194,7 +240,7 @@ describe('Conversation', () => {
     await Promise.all([conversation.send(outgoing(line, 'one'), true), conversation.send(outgoing(line, 'two'), true)]);
     expect(github.calls).toEqual(['startReview', 'addThread']);
     await conversation.reload();
-    expect(conversation.pending).toEqual({ id: 'r', commitSha: headSha, draftCount: 2 });
+    expect(conversation.pending).toEqual({ id: 'r', commitSha: headSha, draftCount: 2, body: '' });
   });
 
   it('reuses a pending review started on the website since the last refresh', async () => {
@@ -274,5 +320,109 @@ describe('Conversation', () => {
     expect(github.pending).toMatchObject({ commitSha: headSha });
     await expect(conversation.send(outgoing(line), true)).rejects.toThrow(/new commits/);
     expect(github.bodies).toEqual(['pinned']);
+  });
+
+  describe('submitting', () => {
+    const decide = async (conversation: Conversation, event: ReviewEvent = 'APPROVE', body = 'fine'): Promise<OutgoingReview> => {
+      await conversation.reload();
+      if (!conversation.current) throw new Error('not loaded');
+      return { event, body, basis: conversation.current };
+    };
+
+    it('submits the pending review started on the website, with its drafts', async () => {
+      const { github, conversation } = start();
+      github.pending = { id: 'site', commitSha: headSha };
+      await conversation.send(outgoing(line), true);
+      await conversation.submit(await decide(conversation, 'REQUEST_CHANGES'));
+      expect(github.reviews).toMatchObject([{ id: 'site', state: 'CHANGES_REQUESTED', body: 'fine' }]);
+      expect(github.pending).toBeUndefined();
+    });
+
+    it('submits directly on the commit under review when nothing is pending', async () => {
+      const { github, conversation } = start();
+      github.headSha = 'c'.repeat(40);
+      await conversation.submit(await decide(conversation));
+      expect(github.calls).toEqual(['submitNewReview']);
+      expect(github.reviews).toMatchObject([{ state: 'APPROVED', commitSha: headSha }]);
+    });
+
+    it.each([
+      ['new commits', (github: FakeGitHub) => { github.headSha = 'c'.repeat(40); }],
+      ['a review started on the website', (github: FakeGitHub) => { github.pending = { id: 'site', commitSha: headSha }; }],
+    ])('sends nothing when %s arrived after the decision', async (_name, change) => {
+      const { github, conversation } = start();
+      const review = await decide(conversation);
+      change(github);
+      await expect(conversation.submit(review)).rejects.toThrow(/changed on GitHub/);
+      expect(github.calls).toEqual([]);
+      await conversation.submit(await decide(conversation));
+      expect(github.reviews).toHaveLength(1);
+    });
+
+    it.each([['pending', true], ['new', false]])('recognizes a %s review that arrived although its answer was lost', async (_name, pending) => {
+      const { github, conversation } = start();
+      if (pending) await conversation.send(outgoing(line), true);
+      const review = await decide(conversation);
+      github.failNext = 'after';
+      const found = await conversation.submit(review);
+      expect(github.reviews).toEqual([found]);
+    });
+
+    it.each([['pending', true], ['new', false]])('does not repeat a %s review when even the check afterwards failed', async (_name, pending) => {
+      const { github, conversation } = start();
+      if (pending) await conversation.send(outgoing(line), true);
+      github.reviews.push({ id: 'older', state: 'APPROVED', body: 'fine', url: '', commitSha: headSha });
+      const review = await decide(conversation);
+      const { submitNewReview, submitPendingReview } = github;
+      const goOffline = <T>(result: Promise<T>) => { github.offline = true; return result; };
+      github.submitNewReview = (...args) => goOffline(submitNewReview(...args));
+      github.submitPendingReview = (...args) => goOffline(submitPendingReview(...args));
+      github.failNext = 'after';
+      await expect(conversation.submit(review)).rejects.toMatchObject({ kind: 'offline' });
+      await expect(conversation.submit(review)).rejects.toMatchObject({ kind: 'offline' });
+      github.offline = false;
+      const found = await conversation.submit(review);
+      expect(found.id).not.toBe('older');
+      expect(github.reviews).toHaveLength(2);
+    });
+
+    it('tries again after a failure that did not reach GitHub', async () => {
+      const { github, conversation } = start();
+      const review = await decide(conversation);
+      github.failNext = 'before';
+      await expect(conversation.submit(review)).rejects.toMatchObject({ kind: 'offline' });
+      await conversation.submit(review);
+      expect(github.reviews).toHaveLength(1);
+    });
+
+    it('says so when an earlier version had arrived, before sending another one', async () => {
+      const { github, conversation } = start();
+      const review = await decide(conversation);
+      const { getSubmittedReviews } = github;
+      let checks = 0;
+      github.getSubmittedReviews = () => (checks++ ? Promise.reject(new GitHubError('offline')) : getSubmittedReviews());
+      github.failNext = 'after';
+      await expect(conversation.submit(review)).rejects.toMatchObject({ kind: 'offline' });
+      github.getSubmittedReviews = getSubmittedReviews;
+      Object.assign(review, { event: 'REQUEST_CHANGES', body: 'wait' });
+      await expect(conversation.submit(review)).rejects.toThrow(/already received/);
+      expect(github.reviews).toHaveLength(1);
+      await conversation.submit(review);
+      expect(github.reviews.map(({ state }) => state)).toEqual(['APPROVED', 'CHANGES_REQUESTED']);
+    });
+
+    it('discards only the pending review that was confirmed', async () => {
+      const { github, conversation } = start();
+      await conversation.send(outgoing(line), true);
+      const { basis } = await decide(conversation);
+      await conversation.send(outgoing(line, 'later'), true);
+      await expect(conversation.discardPending(basis)).rejects.toThrow(/changed on GitHub/);
+      expect(github.bodies).toEqual(['text', 'later']);
+      github.failNext = 'after';
+      await conversation.discardPending((await decide(conversation)).basis);
+      expect(github.calls.slice(-2)).toEqual(['deletePendingReview', 'deletePendingReview']);
+      expect(github.bodies).toEqual([]);
+      expect(conversation.pending).toBeUndefined();
+    });
   });
 });

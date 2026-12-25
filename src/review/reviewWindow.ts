@@ -9,6 +9,7 @@ import { Navigator } from '../navigation/navigator';
 import { ChangedFilesView } from '../overview/changedFilesView';
 import { registerLinks } from '../overview/links';
 import { Overview } from '../overview/overview';
+import { SubmitReview } from '../submit/submitReview';
 import { DiffView } from './diffView';
 import type { ReviewSession } from './session';
 
@@ -18,6 +19,7 @@ export interface ReviewWindow {
   overview: Overview;
   conversation: Conversation;
   comments: ReviewComments;
+  submit: SubmitReview;
 }
 
 /** Runs in the dedicated window, where both versions of the pull request are open. */
@@ -32,6 +34,8 @@ export async function startReviewWindow(
     comments.register(),
     environment.onDidChangeSession(() => { if (!conversation.loaded) void loadComments(environment, comments); }),
   );
+  const submit = new SubmitReview(session.pullRequest, conversation, comments, report);
+  context.subscriptions.push(submit.register());
   context.subscriptions.push(view.register(), new Navigator(view).register());
   const changedFiles = new ChangedFilesView(session.files, view);
   const overview = new Overview(session, environment, log);
@@ -48,7 +52,7 @@ export async function startReviewWindow(
   if (existsSync(join(session.headPath, '.gitmodules'))) {
     void vscode.window.showInformationMessage('This repository uses git submodules. Their contents are not part of the review.');
   }
-  return { dependencies, changedFiles, overview, conversation, comments };
+  return { dependencies, changedFiles, overview, conversation, comments, submit };
 }
 
 /** Opening a review never prompts for an account by itself. */

@@ -38,6 +38,18 @@ export interface PendingReview {
   id: string;
   commitSha?: string;
   draftCount: number;
+  /** The summary, which only the website saves before submitting. */
+  body: string;
+}
+
+export type ReviewEvent = 'APPROVE' | 'REQUEST_CHANGES' | 'COMMENT';
+
+export interface SubmittedReview {
+  id: string;
+  state: 'APPROVED' | 'CHANGES_REQUESTED' | 'COMMENTED' | 'DISMISSED';
+  body: string;
+  url: string;
+  commitSha?: string;
 }
 
 export interface ReviewState {
@@ -45,6 +57,8 @@ export interface ReviewState {
   /** The latest commit of the pull request, which may be newer than the one under review. */
   headSha: string;
   viewer: string;
+  viewerDidAuthor: boolean;
+  status: 'OPEN' | 'CLOSED' | 'MERGED';
   /** The review this account started and has not submitted. GitHub allows one per pull request. */
   pending?: PendingReview;
 }
@@ -65,7 +79,9 @@ export const reviewQuery = `query Review($owner: String!, $repo: String!, $numbe
     pullRequest(number: $number) {
       id
       headRefOid
-      reviews(first: 10, states: PENDING) { nodes { id viewerDidAuthor commit { oid } comments { totalCount } } }
+      state
+      viewerDidAuthor
+      reviews(first: 10, states: PENDING) { nodes { id body viewerDidAuthor commit { oid } comments { totalCount } } }
       reviewThreads(first: 50, after: $after) @include(if: $threads) {
         pageInfo { hasNextPage endCursor }
         nodes {
@@ -101,6 +117,40 @@ export const resolveMutation = `mutation Resolve($input: ResolveReviewThreadInpu
 export const unresolveMutation = `mutation Unresolve($input: UnresolveReviewThreadInput!) {
   unresolveReviewThread(input: $input) { thread { id } }
 }`;
+
+const submittedFields = 'id state body url commit { oid }';
+
+export const submittedReviewsQuery = `query SubmittedReviews($owner: String!, $repo: String!, $number: Int!, $author: String!) {
+  repository(owner: $owner, name: $repo) {
+    pullRequest(number: $number) {
+      reviews(last: 50, author: $author, states: [APPROVED, CHANGES_REQUESTED, COMMENTED, DISMISSED]) { nodes { ${submittedFields} } }
+    }
+  }
+}`;
+
+export const submitPendingMutation = `mutation SubmitPending($input: SubmitPullRequestReviewInput!) {
+  result: submitPullRequestReview(input: $input) { pullRequestReview { ${submittedFields} } }
+}`;
+
+export const submitNewMutation = `mutation SubmitNew($input: AddPullRequestReviewInput!) {
+  result: addPullRequestReview(input: $input) { pullRequestReview { ${submittedFields} } }
+}`;
+
+export const deleteReviewMutation = `mutation DeleteReview($input: DeletePullRequestReviewInput!) {
+  deletePullRequestReview(input: $input) { pullRequestReview { id } }
+}`;
+
+export interface SubmittedNode {
+  id: string;
+  state: SubmittedReview['state'];
+  body: string;
+  url: string;
+  commit: { oid: string } | null;
+}
+
+export function toSubmittedReview({ commit, ...review }: SubmittedNode): SubmittedReview {
+  return { ...review, commitSha: commit?.oid };
+}
 
 export interface Page<T> {
   pageInfo: { hasNextPage: boolean; endCursor: string | null };
@@ -142,7 +192,9 @@ export interface ReviewResponse {
     pullRequest: {
       id: string;
       headRefOid: string;
-      reviews: { nodes: { id: string; viewerDidAuthor: boolean; commit: { oid: string } | null; comments: { totalCount: number } }[] };
+      state: ReviewState['status'];
+      viewerDidAuthor: boolean;
+      reviews: { nodes: { id: string; body: string; viewerDidAuthor: boolean; commit: { oid: string } | null; comments: { totalCount: number } }[] };
       reviewThreads?: Page<ThreadNode>;
     };
   };
@@ -154,7 +206,11 @@ export function toReviewState({ viewer, repository: { pullRequest } }: ReviewRes
     pullRequestId: pullRequest.id,
     headSha: pullRequest.headRefOid,
     viewer: viewer.login,
-    pending: pending && { id: pending.id, commitSha: pending.commit?.oid, draftCount: pending.comments.totalCount },
+    viewerDidAuthor: pullRequest.viewerDidAuthor,
+    status: pullRequest.state,
+    pending: pending && {
+      id: pending.id, commitSha: pending.commit?.oid, draftCount: pending.comments.totalCount, body: pending.body,
+    },
   };
 }
 

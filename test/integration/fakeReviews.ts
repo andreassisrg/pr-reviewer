@@ -3,16 +3,21 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 interface Input {
   body: string; path?: string; line?: number; side?: string; startLine?: number; subjectType?: string;
   pullRequestReviewThreadId?: string; threadId?: string; commitOID?: string; threads?: Input[];
+  pullRequestReviewId?: string; event?: string;
 }
 
 /** Keeps review threads the way GitHub does. `/reviews/test/<mode>` decides how it treats the next comment. */
 export class FakeReviews {
   private readonly threads: ReturnType<FakeReviews['thread']>[] = [];
-  private pending: { id: string; commitSha: string } | undefined;
+  private pending: { id: string; commitSha: string; body?: string } | undefined;
+  private readonly submitted: object[] = [];
+  private latestSha: string;
+  private own = false;
   private mode = '';
   private ids = 0;
 
   constructor(private readonly headSha: string) {
+    this.latestSha = headSha;
     const add = (input: Input, extra: object = {}) => this.threads.push(Object.assign(this.thread(input, 'someone'), extra));
     add({ path: 'src/main.ts', side: 'LEFT', startLine: 2, line: 3, body: 'On the **base** side' });
     add({ path: 'src/main.ts', side: 'RIGHT', line: 40, body: '[run](command:evil) <img src=x>' }, { isOutdated: true, line: null, commit: 'older' });
@@ -26,17 +31,22 @@ export class FakeReviews {
     if (path.startsWith('/test/')) {
       const mode = path.slice('/test/'.length);
       if (mode === 'pending') this.pending = { id: 'site', commitSha: this.headSha };
+      else if (mode === 'pendingOlder') this.pending = { id: 'older', commitSha: 'a'.repeat(40), body: 'Written on\nthe website' };
       else if (mode === 'submitted') this.pending = undefined;
+      else if (mode === 'pushed') this.latestSha = 'c'.repeat(40);
+      else if (mode === 'unpushed') this.latestSha = this.headSha;
+      else if (mode === 'own' || mode === 'notOwn') this.own = mode === 'own';
       else this.mode = mode;
-      response.end(JSON.stringify({ threads: this.threads, pending: this.pending }));
+      response.end(JSON.stringify({ threads: this.threads, pending: this.pending, submitted: this.submitted }));
       return;
     }
     let text = '';
     for await (const chunk of request) text += String(chunk);
     const payload = JSON.parse(text) as { query?: string; variables?: { input: Input } } & Record<string, unknown>;
     const operation = /^(?:query|mutation) (\w+)/.exec(payload.query ?? '')?.[1];
-    const mode = operation === 'Review' ? '' : this.mode;
-    if (operation !== 'Review') this.mode = '';
+    const reading = operation === 'Review' || operation === 'SubmittedReviews';
+    const mode = reading ? '' : this.mode;
+    if (!reading) this.mode = '';
     if (mode === 'refuse') return void response.writeHead(502).end();
     const [status, body] = operation ? [200, this.graphql(operation, payload.variables?.input)] : this.publish(payload);
     if (mode === 'lose') return void request.socket.destroy();
@@ -86,6 +96,20 @@ export class FakeReviews {
         this.threads.find(({ id }) => id === input.pullRequestReviewThreadId)?.comments.push(comment);
         return { data: { addPullRequestReviewThreadReply: { comment } } };
       }
+      case 'SubmittedReviews': return { data: { repository: { pullRequest: { reviews: { nodes: this.submitted } } } } };
+      case 'SubmitNew': return this.pending
+        ? { data: { result: null }, errors: [{ type: 'UNPROCESSABLE' }] } : this.submit(`review${++this.ids}`, input.commitOID ?? '', input);
+      case 'SubmitPending': {
+        if (this.pending?.id !== input.pullRequestReviewId) return { data: { result: null }, errors: [{ type: 'UNPROCESSABLE' }] };
+        for (const comment of this.threads.flatMap(({ comments }) => comments)) comment.state = 'SUBMITTED';
+        return this.submit(this.pending?.id ?? '', this.pending?.commitSha ?? '', input);
+      }
+      case 'DeleteReview': {
+        this.pending = undefined;
+        for (const thread of this.threads) thread.comments = thread.comments.filter(({ state }) => state !== 'PENDING');
+        this.threads.splice(0, Infinity, ...this.threads.filter(({ comments }) => comments.length > 0));
+        return { data: {} };
+      }
       default: {
         const resolved = operation === 'Resolve';
         const thread = this.threads.find(({ id }) => id === input.threadId);
@@ -95,6 +119,14 @@ export class FakeReviews {
     }
   }
 
+  private submit(id: string, oid: string, { event = '', body }: Input) {
+    this.pending = undefined;
+    const state = { APPROVE: 'APPROVED', REQUEST_CHANGES: 'CHANGES_REQUESTED', COMMENT: 'COMMENTED' }[event];
+    const review = { id, state, body, url: `https://github.com/octo/demo/pull/7#${id}`, commit: { oid } };
+    this.submitted.push(review);
+    return { data: { result: { pullRequestReview: review } } };
+  }
+
   private review() {
     const pageInfo = { hasNextPage: false, endCursor: null };
     const drafts = this.threads.flatMap(({ comments }) => comments).filter(({ state }) => state === 'PENDING');
@@ -102,10 +134,10 @@ export class FakeReviews {
       viewer: { login: 'me' },
       repository: {
         pullRequest: {
-          id: 'pull', headRefOid: this.headSha,
+          id: 'pull', headRefOid: this.latestSha, state: 'OPEN', viewerDidAuthor: this.own,
           reviews: {
             nodes: this.pending
-              ? [{ id: this.pending.id, viewerDidAuthor: true, commit: { oid: this.pending.commitSha }, comments: { totalCount: drafts.length } }]
+              ? [{ id: this.pending.id, body: this.pending.body ?? '', viewerDidAuthor: true, commit: { oid: this.pending.commitSha }, comments: { totalCount: drafts.length } }]
               : [],
           },
           reviewThreads: {

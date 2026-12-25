@@ -25,6 +25,12 @@ trusting it lets language extensions analyze it and, for some languages, run it.
 VS Code opens files above 50 MB without sharing them with extensions, so code navigation does not work in them, and it
 stops comparing after 5 seconds, when it shows a coarser difference.
 
+## Submitting a review
+
+**PR Reviewer: Submit Review...**, also in the status bar with the number of drafts, approves, requests changes or
+comments. It includes the drafts of your pending review on GitHub, even one started on the website. The review stays
+on the commit you were looking at, and you are asked first when the pull request has newer ones.
+
 ## Dependencies
 
 For JavaScript, TypeScript and Python, each side of the review reuses the packages installed in your clone when its

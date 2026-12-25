@@ -18,7 +18,8 @@
         },
         "comments": {
          "totalCount": 3
-        }
+        },
+        "body": ""
        }
       ]
      },
@@ -349,7 +350,9 @@
         }
        }
       ]
-     }
+     },
+     "state": "OPEN",
+     "viewerDidAuthor": false
     }
    }
   }
@@ -465,5 +468,70 @@
     "message": "Not Found"
    }
   ]
+ },
+ "submitted": {
+  "data": {
+   "result": {
+    "pullRequestReview": {
+     "id": "review-1",
+     "state": "APPROVED",
+     "body": "text",
+     "url": "https://github.com/octo/demo/pull/7#pullrequestreview-1",
+     "commit": {
+      "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+     }
+    }
+   }
+  }
+ },
+ "submittedAgain": {
+  "data": {
+   "result": null
+  },
+  "errors": [
+   {
+    "type": "UNPROCESSABLE",
+    "path": [
+     "result"
+    ],
+    "locations": [
+     {
+      "line": 1,
+      "column": 10
+     }
+    ],
+    "message": "Could not approve pull request review."
+   }
+  ]
+ },
+ "submittedReviews": {
+  "data": {
+   "repository": {
+    "pullRequest": {
+     "reviews": {
+      "nodes": [
+       {
+        "id": "review-0",
+        "state": "COMMENTED",
+        "body": "",
+        "url": "https://github.com/octo/demo/pull/7#pullrequestreview-1",
+        "commit": {
+         "oid": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+       },
+       {
+        "id": "review-1",
+        "state": "APPROVED",
+        "body": "text",
+        "url": "https://github.com/octo/demo/pull/7#pullrequestreview-1",
+        "commit": {
+         "oid": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        }
+       }
+      ]
+     }
+    }
+   }
+  }
  }
 }

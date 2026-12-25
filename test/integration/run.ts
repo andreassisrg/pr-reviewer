@@ -50,9 +50,15 @@ async function main(): Promise<void> {
     forbidden: [403, {}], notFound: [404, {}], server: [502, {}],
   };
   const reviews = new FakeReviews(fixture.headSha);
+  const submitReviews = new FakeReviews(fixture.headSha);
   const server = createServer((request, response) => {
     if (request.url?.startsWith('/reviews/')) {
       void reviews.handle(request, response);
+      return;
+    }
+    if (request.url?.startsWith('/submit/')) {
+      request.url = request.url.replace('/submit', '/reviews');
+      void submitReviews.handle(request, response);
       return;
     }
     if (request.url?.startsWith('/test/')) {
@@ -105,6 +111,7 @@ async function main(): Promise<void> {
       extensionTestsEnv: {
         PR_REVIEWER_STAGE: stage,
         PR_REVIEWER_RESULT: resultFile,
+        PR_REVIEWER_DEBUG_PORT: String(port),
         npm_config_offline: 'true',
         npm_config_cache: join(monorepo.root, 'npm-cache'),
         PR_REVIEWER_TEST: JSON.stringify({
@@ -134,6 +141,7 @@ async function main(): Promise<void> {
       launch('restricted', copyTo('r'), 'r', false),
       launch('comments', copyTo('c'), 'c', false, '/reviews'),
       launch('overview', overview.workspaceFile, 'o', false),
+      launch('submit', copyTo('s'), 's', false, '/submit'),
       launch('dependencies', dependencies.workspaceFile, 'd'),
     ]);
     for (const result of results) if (result.status === 'rejected') throw result.reason;
