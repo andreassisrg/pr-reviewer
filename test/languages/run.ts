@@ -119,6 +119,11 @@ async function run(stage: Stage, vscodeExecutablePath: string): Promise<void> {
         PR_REVIEWER_STAGE: stage === 'restricted' ? 'languagesRestricted' : 'languages',
         PR_REVIEWER_LANGUAGE: stage,
         PR_REVIEWER_CACHES: caches,
+        // Keeps the caches of the user as they are.
+        GRADLE_USER_HOME: join(caches, 'gradle'),
+        GOPATH: join(caches, 'go'),
+        GOCACHE: join(caches, 'go', 'build'),
+        GOPLSCACHE: join(caches, 'go', 'gopls'),
       },
       launchArgs: [workspaceFile, '--extensions-dir', join(root, 'x'), '--user-data-dir', join(root, 'u'), `--remote-debugging-port=${port}`],
       stdout: log,
@@ -128,6 +133,8 @@ async function run(stage: Stage, vscodeExecutablePath: string): Promise<void> {
     stopEmulation();
     clearTimeout(deadline);
     stop(root);
+    // Go makes the modules it downloads read-only.
+    execFileSync('chmod', ['-R', 'u+w', root]);
     rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
   }
 }
