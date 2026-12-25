@@ -34,7 +34,7 @@ export const padding = '// padding\n'.repeat(80);
 
 /** A pull request that adds, deletes, renames and modifies files, while `main` moved on. */
 export function createFixture(): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'prr-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prr-')));
   const remote = join(root, 'remote');
   const clone = join(root, 'clone');
   mkdirSync(remote);

@@ -123,6 +123,16 @@ describe('preparing a review session', () => {
     expect(workspace.settings['files.readonlyInclude']).toEqual({ '**': true });
   });
 
+  it('uses real paths, the ones language servers answer with', async () => {
+    const real = join(fixture.root, 'real-storage');
+    const link = join(fixture.root, 'linked-storage');
+    mkdirSync(real);
+    symlinkSync(real, link, 'junction');
+    const session = await new SessionStore(link).prepare(request());
+    expect(session.headPath.startsWith(real)).toBe(true);
+    expect(await new SessionStore(link).fromWorkspaceFile(session.workspaceFile)).toEqual(session);
+  });
+
   it('reuses the session when the same pull request is opened again', async () => {
     const [first, second] = await Promise.all([store.prepare(request()), store.prepare(request())]);
     const third = await store.prepare(request({ fetchUrl: join(fixture.root, 'offline') }));

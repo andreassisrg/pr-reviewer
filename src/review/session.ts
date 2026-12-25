@@ -37,7 +37,9 @@ export class SessionStore {
   constructor(private readonly storagePath: string) {}
 
   async prepare(request: SessionRequest): Promise<ReviewSession> {
-    const root = join(this.storagePath, await sessionName(request));
+    await mkdir(this.storagePath, { recursive: true });
+    // Language servers answer with real paths, so the session must be opened through its own.
+    const root = join(await canonical(this.storagePath), await sessionName(request));
     let pending = this.preparing.get(root);
     if (!pending) {
       pending = this.load(root)

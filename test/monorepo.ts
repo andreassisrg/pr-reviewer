@@ -31,7 +31,7 @@ export const greetLine = { base: 10, head: 20, clone: 30 };
  * The root lockfile is the same everywhere; the one in `tools` changes in the pull request.
  */
 export function createMonorepo(): Fixture {
-  const root = realpathSync(mkdtempSync(join(tmpdir(), 'prr-mono-')));
+  const root = realpathSync.native(mkdtempSync(join(tmpdir(), 'prr-mono-')));
   const remote = join(root, 'remote');
   const clone = join(root, 'clone');
   mkdirSync(remote);
