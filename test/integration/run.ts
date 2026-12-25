@@ -1,6 +1,7 @@
 import { cpSync, readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { availableParallelism } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 import { emulateFocus, freePort } from './focus';
@@ -31,6 +32,23 @@ function galleryRoutes(sha: string, finished: boolean): Record<string, unknown> 
     [`/repos/octo/gallery/commits/${sha}/status?per_page=100&page=1`]: {
       statuses: [{ id: 5, context: 'legacy-ci', state: 'success', description: 'All good', target_url: 'command:evil' }],
     },
+  };
+}
+
+/** Runs at most `size` tasks at once. Windows that starve each other fail tests for no reason of their own. */
+function limiter(size: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let free = size;
+  const waiting: (() => void)[] = [];
+  return async (task) => {
+    if (free > 0) free--;
+    else await new Promise<void>((start) => waiting.push(start));
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next();
+      else free++;
+    }
   };
 }
 
@@ -125,7 +143,8 @@ async function main(): Promise<void> {
   // Downloaded once up front: parallel launches would extract over each other.
   const vscodeExecutablePath = await downloadAndUnzipVSCode(process.env['VSCODE_TEST_VERSION'] ?? 'stable');
 
-  const launch = async (stage: string, target: string, userData = 'u', trusted = true, api = '') => {
+  const inTurn = limiter(Math.max(2, Math.floor(availableParallelism() / 2)));
+  const launch = (stage: string, target: string, userData = 'u', trusted = true, api = '') => inTurn(async () => {
     const port = await freePort();
     const stopEmulation = emulateFocus(port);
     await runTests({
@@ -147,7 +166,7 @@ async function main(): Promise<void> {
       },
       launchArgs: [target, '--disable-extensions', '--user-data-dir', join(fixture.root, userData), `--remote-debugging-port=${port}`],
     }).finally(stopEmulation);
-  };
+  });
 
   try {
     const opened = await Promise.allSettled([launch('open', fixture.clone), launch('list', listClone, 'l')]);

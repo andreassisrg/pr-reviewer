@@ -36,7 +36,7 @@ jobs:
         run: npm test
       - if: matrix.suite == 'integration' && runner.os == 'Linux'
         run: xvfb-run -a npm run test:integration
-        timeout-minutes: 6
+        timeout-minutes: 10
       - if: matrix.suite == 'integration' && runner.os != 'Linux'
-        timeout-minutes: 6
+        timeout-minutes: 10
         run: npm run test:integration
