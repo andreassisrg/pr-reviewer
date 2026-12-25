@@ -3,6 +3,7 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { availableParallelism } from 'node:os';
 import { join, relative, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { downloadAndUnzipVSCode, runTests } from '@vscode/test-electron';
 import { emulateFocus, freePort } from './focus';
 import { SessionStore } from '../../src/review/session';
@@ -191,8 +192,13 @@ async function main(): Promise<void> {
       },
     });
     const results = await Promise.allSettled([
-      launch('update', update.workspaceFile, 'p', true, '/updates').then(() => {
-        // The suite ends by finishing the review, whose window then closed.
+      launch('update', update.workspaceFile, 'p', true, '/updates').then(async () => {
+        // The suite ends by finishing the review, whose window then closed. Windows keeps the files of a window
+        // that is closing in use, so there the next window completes the removal.
+        for (let attempt = 0; process.platform === 'win32' && attempt < 20 && readdirSync(updated).length > 0; attempt++) {
+          await new SessionStore(updated).sweep();
+          await delay(500);
+        }
         const left = readdirSync(updated);
         if (left.length > 0) throw new Error(`Finishing the review left ${left.join(', ')}`);
       }),
