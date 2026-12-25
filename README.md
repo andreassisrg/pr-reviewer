@@ -9,8 +9,8 @@ extensions you already have analyze both versions. Your clone, branch and uncomm
 
 ## Trying it
 
-Run `npm ci && npm run build`, press F5 in VS Code, open a clone of a GitHub repository and run
-**PR Reviewer: Open Pull Request for Review...**.
+Run `npm ci && npm run build`, press F5 in VS Code, open a clone of a GitHub repository and pick a
+pull request in the **PR Reviewer** side bar, or run **PR Reviewer: Open Pull Request for Review...**.
 
 VS Code keeps language extensions off until you trust the review window. A pull request is someone else's code, and
 trusting it lets language extensions analyze it and, for some languages, run it. The extension never decides that for you.

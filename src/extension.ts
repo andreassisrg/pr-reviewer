@@ -2,12 +2,13 @@ import * as vscode from 'vscode';
 import { createEnvironment } from './environment';
 import { signInAgain } from './github/auth';
 import { GitHubClient, GitHubError } from './github/client';
+import { registerPullRequestList, type PullRequestList } from './list/pullRequestList';
 import { redact } from './redact';
-import { openPullRequest } from './review/openPullRequest';
+import { openPullRequest, type RepositoryChoice } from './review/openPullRequest';
 import { startReviewWindow } from './review/reviewWindow';
 import { SessionStore } from './review/session';
 
-export async function activate(context: vscode.ExtensionContext): Promise<void> {
+export async function activate(context: vscode.ExtensionContext): Promise<{ pullRequests: PullRequestList } | undefined> {
   const log = vscode.window.createOutputChannel('PR Reviewer', { log: true });
   const environment = createEnvironment(context);
   const client = new GitHubClient(() => environment.getToken(), environment.apiUrl);
@@ -15,9 +16,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   context.subscriptions.push(
     log,
-    vscode.commands.registerCommand('prReviewer.openPullRequest', async (number?: unknown) => {
+    vscode.commands.registerCommand('prReviewer.openPullRequest', async (number?: unknown, repository?: RepositoryChoice) => {
       try {
-        return await openPullRequest(environment, client, store, typeof number === 'number' ? number : undefined);
+        return await openPullRequest(environment, client, store, typeof number === 'number' ? number : undefined, repository);
       } catch (error) {
         const message = redact(error instanceof Error ? error.message : String(error));
         log.error(message);
@@ -29,7 +30,15 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
   const workspaceFile = vscode.workspace.workspaceFile;
   const session = workspaceFile?.scheme === 'file' ? await store.fromWorkspaceFile(workspaceFile.fsPath) : undefined;
-  if (session) await startReviewWindow(context, session);
+  void vscode.commands.executeCommand('setContext', 'prReviewer.reviewWindow', session !== undefined);
+  if (session) {
+    await startReviewWindow(context, session);
+    return undefined;
+  }
+  const { list, disposable } = registerPullRequestList(environment, log);
+  context.subscriptions.push(disposable);
+  // Tests read the tree through this, because VS Code offers no way to inspect one.
+  return context.extensionMode === vscode.ExtensionMode.Test ? { pullRequests: list } : undefined;
 }
 
 async function reportError(error: unknown, message: string, log: vscode.LogOutputChannel): Promise<void> {

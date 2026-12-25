@@ -36,8 +36,69 @@
         "command": "prReviewer.openPullRequest",
         "title": "Open Pull Request for Review...",
         "category": "PR Reviewer"
+      },
+      {
+        "command": "prReviewer.refreshPullRequests",
+        "title": "Refresh Pull Requests",
+        "category": "PR Reviewer",
+        "icon": "$(refresh)"
+      },
+      {
+        "command": "prReviewer.signIn",
+        "title": "Sign In to GitHub",
+        "category": "PR Reviewer"
       }
-    ]
+    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "prReviewer",
+          "title": "PR Reviewer",
+          "icon": "$(git-pull-request)"
+        }
+      ]
+    },
+    "views": {
+      "prReviewer": [
+        {
+          "id": "prReviewer.pullRequests",
+          "name": "Pull Requests",
+          "icon": "$(git-pull-request)",
+          "when": "!prReviewer.reviewWindow"
+        }
+      ]
+    },
+    "viewsWelcome": [
+      {
+        "view": "prReviewer.pullRequests",
+        "contents": "Sign in to GitHub to see the pull requests of this repository.\n[Sign In](command:prReviewer.signIn)",
+        "when": "prReviewer.listState == signedOut"
+      },
+      {
+        "view": "prReviewer.pullRequests",
+        "contents": "Open a folder that contains a clone of a GitHub repository to see its pull requests.\n[Open Folder](command:vscode.openFolder)\n[Try Again](command:prReviewer.refreshPullRequests)",
+        "when": "prReviewer.listState == noRepository"
+      }
+    ],
+    "menus": {
+      "view/title": [
+        {
+          "command": "prReviewer.refreshPullRequests",
+          "when": "view == prReviewer.pullRequests",
+          "group": "navigation"
+        }
+      ],
+      "commandPalette": [
+        {
+          "command": "prReviewer.refreshPullRequests",
+          "when": "!prReviewer.reviewWindow"
+        },
+        {
+          "command": "prReviewer.signIn",
+          "when": "prReviewer.listState == signedOut"
+        }
+      ]
+    }
   },
   "scripts": {
     "build": "node esbuild.mjs",

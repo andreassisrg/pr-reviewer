@@ -8,8 +8,17 @@ export async function getGitHubToken(): Promise<string> {
   return session.accessToken;
 }
 
+/** Never prompts: undefined means the user has not signed in or not allowed this extension yet. */
+export async function findGitHubToken(): Promise<string | undefined> {
+  try {
+    return (await vscode.authentication.getSession('github', scopes, { silent: true }))?.accessToken;
+  } catch {
+    return undefined; // GitHub sign-in is disabled or still starting. Signing in reports why.
+  }
+}
+
 export async function signInAgain(): Promise<void> {
   await vscode.authentication.getSession('github', scopes, {
-    forceNewSession: { detail: 'Your previous GitHub session is no longer valid.' },
+    forceNewSession: { detail: 'Your current GitHub session can no longer be used here.' },
   });
 }

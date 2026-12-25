@@ -1,12 +1,16 @@
 import * as vscode from 'vscode';
 import { githubCredentials } from './git/git';
-import { getGitHubToken } from './github/auth';
+import { findGitHubToken, getGitHubToken, signInAgain } from './github/auth';
 import type { RepositoryId } from './github/remote';
 
 /** Where the extension reaches GitHub. Replaced by a local server only in automated tests. */
 export interface Environment {
   apiUrl: string;
   getToken(): Promise<string>;
+  /** Looks for an existing session without ever prompting. */
+  findToken(): Promise<string | undefined>;
+  signIn(): Promise<void>;
+  onDidChangeSession: vscode.Event<void>;
   fetchSource(repository: RepositoryId): Promise<{ fetchUrl: string; fetchEnv?: Record<string, string> }>;
   openWindow(workspaceFile: string): Promise<void>;
 }
@@ -15,9 +19,19 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
   const test = process.env['PR_REVIEWER_TEST'];
   if (context.extensionMode === vscode.ExtensionMode.Test && test) {
     const { apiUrl, fetchUrl } = JSON.parse(test) as { apiUrl: string; fetchUrl: string };
+    // Starts signed out, so tests can cover both states.
+    let signedIn = false;
+    const sessionChanged = new vscode.EventEmitter<void>();
     return {
       apiUrl,
       getToken: () => Promise.resolve('test-token'),
+      findToken: () => Promise.resolve(signedIn ? 'test-token' : undefined),
+      signIn: () => {
+        signedIn = true;
+        sessionChanged.fire();
+        return Promise.resolve();
+      },
+      onDidChangeSession: sessionChanged.event,
       fetchSource: () => Promise.resolve({ fetchUrl }),
       openWindow: () => Promise.resolve(),
     };
@@ -25,6 +39,15 @@ export function createEnvironment(context: vscode.ExtensionContext): Environment
   return {
     apiUrl: 'https://api.github.com',
     getToken: getGitHubToken,
+    findToken: findGitHubToken,
+    signIn: async () => {
+      if (await findGitHubToken()) await signInAgain();
+      else await getGitHubToken();
+    },
+    onDidChangeSession: (listener, thisArg, disposables) =>
+      vscode.authentication.onDidChangeSessions(({ provider }) => {
+        if (provider.id === 'github') listener.call(thisArg);
+      }, undefined, disposables),
     fetchSource: async ({ owner, repo }) => ({
       fetchUrl: `https://github.com/${owner}/${repo}.git`,
       fetchEnv: githubCredentials(await getGitHubToken()),
