@@ -13,6 +13,8 @@ export interface Project {
   settings?: Record<string, unknown>;
   /** Programs that have to be installed. */
   needs?: string[];
+  /** Run in the clone before each commit, for the lockfile and packages that a real project has. */
+  install?: string[];
   main: string;
   shared: string;
   interface?: string;

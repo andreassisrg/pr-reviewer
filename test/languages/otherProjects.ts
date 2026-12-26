@@ -4,6 +4,7 @@ interface Sample {
   extensions?: string[];
   settings?: Record<string, unknown>;
   needs?: string[];
+  install?: string[];
   /** The files of one side. `Name` is Legacy or Modern, and `name` the same in lower case. */
   files: (Name: string, name: string) => Record<string, string>;
   main: string;
@@ -48,11 +49,10 @@ const script = (extension: 'ts' | 'js', typed: boolean) => sample({
 
 /** Components, whose scripts use modules that only exist on one side. */
 const component = (extension: 'vue' | 'svelte', id: string, settings: Record<string, unknown>) => sample({
-  extensions: [id], settings,
+  extensions: [id], settings, install: ['npm', 'install', '--ignore-scripts', '--no-audit', '--no-fund'],
   files: (_, name) => ({
-    'package.json': '{ "name": "demo", "private": true, "type": "module" }\n',
-    // Svelte only helps TypeScript in projects that have it installed.
-    [`node_modules/${extension}/package.json`]: `{ "name": "${extension}", "version": "5.0.0" }\n`,
+    '.gitignore': 'node_modules\n',
+    'package.json': `{ "name": "demo", "private": true, "type": "module", "dependencies": { "${extension}": "${extension === 'vue' ? '^3.5.0' : '^5.0.0'}" } }\n`,
     'tsconfig.json': `{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "strict": true }, "include": ["src/**/*.ts", "src/**/*.${extension}"] }\n`,
     [`src/Main.${extension}`]: `<script ${extension === 'vue' ? 'setup ' : ''}lang="ts">\nimport * as ${name} from './${name}';\nimport * as shared from './shared';\n\nconst greeting = ${name}.${name}Greeting();\nconst number = shared.helper();\n</script>\n\n` +
       (extension === 'vue' ? '<template>\n  <p>{{ greeting }} {{ number }}</p>\n</template>\n' : '<p>{greeting} {number}</p>\n'),
@@ -153,7 +153,7 @@ export const otherProjects = {
     path: (Name) => `src/${Name}Greeter.php`, created: (Name) => `${Name}Greeter()`, type: (Name) => `class ${Name}Greeter`,
   }),
   ruby: sample({
-    extensions: ['Shopify.ruby-lsp'], settings: { 'rubyLsp.rubyVersionManager': { identifier: 'none' } }, needs: ['ruby', 'bundle'],
+    extensions: ['Shopify.ruby-lsp'], settings: { 'rubyLsp.rubyVersionManager': { identifier: 'none' } }, needs: ['ruby', 'bundle'], install: ['bundle', 'lock'],
     files: (Name, name) => ({
       Gemfile: "source 'https://rubygems.org'\n",
       'lib/main.rb': `require_relative '${name}_greeter'\nrequire_relative 'shared'\n\ngreeter = Demo::${Name}Greeter.new\ngreeting = greeter.greet\nnumber = Demo::Shared.helper()\n`,
@@ -245,7 +245,7 @@ export const otherProjects = {
       'demo.cabal': `cabal-version: 2.4\nname: demo\nversion: 0.1.0.0\n\nlibrary\n  exposed-modules: Main2, ${Name}, Shared\n  hs-source-dirs: src\n  build-depends: base\n  default-language: Haskell2010\n`,
       'src/Main2.hs': `module Main2 where\n\nimport ${Name}\nimport Shared\n\ngreeting :: String\ngreeting = ${name}Greet 1\n\nnumber :: Int\nnumber = helper 1\n`,
       [`src/${Name}.hs`]: `module ${Name} where\n\n${name}Greet :: Int -> String\n${name}Greet _ = "${text(Name)}"\n`,
-      'src/Shared.hs': 'module Shared where\n\nhelper :: Int -> Int\nhelper n = n\n',
+      'src/Shared.hs': 'module Shared where\n\nhelper n = n\n',
     }),
     main: 'src/Main2.hs', shared: 'src/Shared.hs', helper: 'helper 1',
     path: (Name) => `src/${Name}.hs`, created: (_, name) => `${name}Greet 1`, type: (_, name) => `${name}Greet _`,

@@ -129,7 +129,10 @@ async function run(stage: string, vscodeExecutablePath: string): Promise<void> {
     git(remote, 'init', '-q', '-b', 'main');
     git(remote, 'config', 'uploadpack.allowAnySHA1InWant', 'true');
     const commit = (side: 'base' | 'head') => {
-      for (const { files } of parts) write(remote, files[side]);
+      for (const { files, install } of parts) {
+        write(remote, files[side]);
+        if (install) execFileSync(install[0]!, install.slice(1), { cwd: remote, stdio: 'inherit' });
+      }
       git(remote, 'add', '-A');
       git(remote, 'commit', '-qm', side);
       return git(remote, 'rev-parse', 'HEAD');
