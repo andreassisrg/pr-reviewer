@@ -113,8 +113,9 @@ A pull request is someone else's code. This is what the extension does about it:
 - **Restricted Mode.** VS Code keeps language extensions off until you trust the review window. Trusting it lets them
   analyze the code, and some of them run it: the Java extension runs Gradle build scripts, and the Java and Go
   extensions can download dependencies. The extension never trusts a window for you.
-- **Windows that are trusted already.** When you trusted a folder above the review, such as your home folder, VS Code trusts
-  the review without asking. It also does for a review you trusted before. The extension then asks before it writes any file of the pull request to disk.
+- **Windows that are trusted already.** When you trusted a folder above the review, such as your home folder, or
+  trusted the same review before, VS Code trusts it without asking. The extension then asks before it writes any file of
+  the pull request to disk.
 - **Installing dependencies** can run scripts of the pull request and of its packages. It happens only in a trusted window,
   after you confirm a dialog that names the author and lists the commands (`npm`, `pnpm`, `yarn`, `pip`, `uv`, `poetry` or
   `pipenv`).
@@ -202,7 +203,6 @@ Measured with changes of real pull requests on an Apple Silicon Mac with 8 cores
 
 - Text you have not sent, including the summary of a review, is lost when the window closes. **Finish Review** asks first,
   but closing the window does not.
-- VS Code's command to add a comment on the selection does not work on the left side. The **+** next to the line does.
 - After the pull request gets new commits, new draft comments need an updated review, because GitHub would place them on the
   latest commit.
 
