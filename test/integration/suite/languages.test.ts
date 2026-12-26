@@ -1,12 +1,18 @@
 import * as assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import * as vscode from 'vscode';
-import { buildMarker, projects, type Language, type Project } from '../../languages/projects';
-import { expectView, openAt, uri, view } from '../view';
+import { otherProjects } from '../../languages/otherProjects';
+import { buildMarker, projects, type Project } from '../../languages/projects';
+import { expectView, openAt, pause, uri, view } from '../view';
 import { until } from '../window';
 
-const language = process.env['PR_REVIEWER_LANGUAGE'] as Language;
-const project: Project = projects[language];
+const language = process.env['PR_REVIEWER_LANGUAGE'] ?? '';
+const project = ({ ...projects, ...otherProjects } as Record<string, Project>)[language]!;
+const helper = project.helper ?? 'helper()';
+/** What the declaration of the helper and its calls have in common. */
+const helperName = /[\w-]*helper/i.exec(helper)![0];
+/** Some servers download or build a lot before their first answer. */
+const patience = 420_000;
 const sides = ['head', 'base'] as const;
 const fileName = (path: string) => path.split('/').pop();
 const run = (command: string) => vscode.commands.executeCommand(command);
@@ -20,10 +26,14 @@ function lineOf(side: 'base' | 'head', path: string, text: string): number {
 async function ready(provider: string, side: 'base' | 'head', path: string, text: string, target: string): Promise<void> {
   const document = await vscode.workspace.openTextDocument(uri(side, path));
   const position = document.positionAt(document.getText().lastIndexOf(text) + 1);
+  let answer: string[] = [];
   await until(`${provider} on the ${side} side`, async () => {
     const found = await vscode.commands.executeCommand<(vscode.Location | vscode.LocationLink)[]>(provider, document.uri, position);
-    return found.some((entry) => ('targetUri' in entry ? entry.targetUri : entry.uri).path === uri(side, target).path) || undefined;
-  }, 90_000);
+    answer = found.map((entry) => ('targetUri' in entry ? entry.targetUri : entry.uri).toString());
+    if (answer.includes(uri(side, target).toString())) return true;
+    await pause(500);
+    return undefined;
+  }, patience).catch((error: unknown) => assert.fail(`${String(error)}. The last answer was [${answer.join(', ')}]`));
 }
 
 describe(`navigating ${language} code from either side of the diff`, function () {
@@ -32,13 +42,15 @@ describe(`navigating ${language} code from either side of the diff`, function ()
   before(async function () {
     // The files only reach the disk when the extension starts.
     await vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.activate();
-    this.timeout(120_000);
+    this.timeout(patience + 30_000);
+    // Many servers only start when a file of their language is on screen.
+    for (const side of sides) await openAt(side, project.main, project.only[side].created);
     await Promise.all(sides.map(async (side) => {
       const { path, created } = project.only[side];
       // Servers answer some requests, without results, while they still index the project.
       await ready('vscode.executeDefinitionProvider', side, project.main, created, path);
-      await ready('vscode.executeImplementationProvider', side, project.main, project.call, path);
-      await ready('vscode.executeReferenceProvider', side, project.shared, 'helper', project.main);
+      if (project.call) await ready('vscode.executeImplementationProvider', side, project.main, project.call, path);
+      if (project.references !== false) await ready('vscode.executeReferenceProvider', side, project.shared, helperName, project.main);
     }));
   });
 
@@ -61,18 +73,30 @@ describe(`navigating ${language} code from either side of the diff`, function ()
       await expectView(alone(lineOf(side, only.path, only.type)));
     });
 
-    it(`goes to an implementation on the ${side} side`, async () => {
-      await openAt(side, project.main, project.call);
-      await run('editor.action.goToImplementation');
-      await expectView(alone(lineOf(side, only.path, only.method)));
+    it(`goes to shared code on the ${side} side`, async () => {
+      await openAt(side, project.main, helper.startsWith('var.') ? helper : helperName);
+      await run('editor.action.revealDefinition');
+      const name = fileName(project.shared);
+      await expectView(`base:${name} | head:${name} @ ${side}:${name}:${lineOf(side, project.shared, helperName)}`);
     });
 
-    it(`finds references on the ${side} side only`, async () => {
-      await openAt(side, project.shared, 'helper');
-      await run('editor.action.goToReferences');
-      const name = fileName(project.main);
-      await expectView(`base:${name} | head:${name} @ ${side}:${name}:${lineOf(side, project.main, 'helper()')}`);
-    });
+    const { call } = project;
+    if (call) {
+      it(`goes to an implementation on the ${side} side`, async () => {
+        await openAt(side, project.main, call);
+        await run('editor.action.goToImplementation');
+        await expectView(alone(lineOf(side, only.path, only.method)));
+      });
+    }
+
+    if (project.references !== false) {
+      it(`finds references on the ${side} side only`, async () => {
+        await openAt(side, project.shared, helperName);
+        await run('editor.action.goToReferences');
+        const name = fileName(project.main);
+        await expectView(`base:${name} | head:${name} @ ${side}:${name}:${lineOf(side, project.main, helper)}`);
+      });
+    }
 
     const { library } = project;
     if (library) {
@@ -86,7 +110,7 @@ describe(`navigating ${language} code from either side of the diff`, function ()
     if (!project.mixesSides) continue;
 
     it(`lists several references of the ${side} side`, async () => {
-      await openAt(side, project.interface, 'Greeter');
+      await openAt(side, project.interface!, 'Greeter');
       let listed: string[] = [];
       const original = vscode.window.showQuickPick;
       vscode.window.showQuickPick = ((items: { description: string }[]) => {

@@ -1,0 +1,53 @@
+name: Languages
+# Checks code navigation with the real extension of each language. It depends on the Marketplace and on what the
+# extensions download, so it is separate from CI and runs only for changes that can affect it, or by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main, language-checks]
+    paths:
+      - .github/workflows/languages.yml
+      - src/languages/**
+      - src/navigation/**
+      - src/review/**
+      - test/languages/**
+      - test/integration/suite/languages*.ts
+permissions:
+  contents: read
+concurrency:
+  group: languages-${{ github.ref }}
+jobs:
+  navigate:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [typescript, javascript, vue, svelte, python, go, maven, maven-modules, gradle, c, cpp, c-clangd, cpp-clangd, csharp, php, ruby, rust,
+          kotlin, kotlin-fwcd, swift, dart, scala, lua, elixir, haskell, r, julia, perl, terraform, bash, zig, powershell, restricted]
+    name: ${{ matrix.language }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with: { node-version: 24, cache: npm }
+      - if: matrix.language == 'go' || matrix.language == 'restricted'
+        run: go install golang.org/x/tools/gopls@latest
+      - if: endsWith(matrix.language, '-clangd')
+        run: sudo apt-get update -q && sudo apt-get install -yq clangd
+      - if: matrix.language == 'ruby'
+        run: echo "GEM_HOME=$HOME/gems" >> "$GITHUB_ENV" && sudo apt-get update -q && sudo apt-get install -yq ruby-dev ruby-bundler libyaml-dev
+      - if: matrix.language == 'r'
+        # Packages built for this Ubuntu, instead of compiling them.
+        run: |
+          sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends r-base
+          sudo Rscript -e 'options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version$platform, R.version$arch, R.version$os)), repos = "https://packagemanager.posit.co/cran/__linux__/noble/latest"); install.packages("languageserver"); library(languageserver)'
+      - if: matrix.language == 'dart'
+        uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
+      - if: matrix.language == 'elixir'
+        uses: erlef/setup-beam@54075bcc5e249e4758d363f27d099f55d843f124 # v1.24.1
+        with: { otp-version: '27', elixir-version: '1.18' }
+      - run: npm ci
+      - run: xvfb-run -a npm run test:languages -- ${{ matrix.language }}
+      - if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: '${{ matrix.language }}', path: out/languages }

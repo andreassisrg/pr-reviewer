@@ -9,19 +9,28 @@ type Files = Record<string, string>;
 export interface Project {
   extensions: string[];
   files: { base: Files; head: Files };
+  /** Settings of the user that the extension needs to work without asking. */
+  settings?: Record<string, unknown>;
+  /** Programs that have to be installed. */
+  needs?: string[];
   main: string;
   shared: string;
-  interface: string;
+  interface?: string;
   /** The implementation: the file, how `main` creates it and the lines that declare the type and the method. */
   only: Record<'base' | 'head', { path: string; created: string; type: string; method: string }>;
-  call: string;
+  /** Left out where the implementation of an interface cannot be asked for. */
+  call?: string;
+  /** What `main` calls `shared` with, when it is not `helper()`. */
+  helper?: string;
+  /** False when the extension cannot find references. */
+  references?: false;
   mixesSides?: boolean;
   /** Code in another module of the same build, which exists on both sides. */
   library?: { user: string; path: string };
 }
 
 /** Long enough for git not to take one implementation for a renamed version of the other. */
-const text = (name: string) => `${name} `.repeat(40);
+export const text = (name: string) => `${name} `.repeat(40);
 
 function java(folder: string, extra: Files | ((name: string) => Files)): Project {
   const source = `${folder}src/main/java/demo`;
