@@ -11,6 +11,8 @@ You can also read and write review comments, see the description and the checks,
 
 > Early development. It is not on the Marketplace.
 
+Guia em português, com instalação, uso e publicação: [docs/GUIA.md](docs/GUIA.md).
+
 ## Requirements
 
 - VS Code 1.148 or later, on the desktop. VS Code for the Web does not work. Remote windows may work, but are not tested.
@@ -19,8 +21,8 @@ You can also read and write review comments, see the description and the checks,
 - The language extension of the code you review. See [Languages](#languages).
 - Memory for two copies of the project. See [Performance](#performance).
 
-It is tested on macOS. On Linux and Windows only the automated tests run, without the Go, Python and Java
-extensions.
+It is tested by hand on macOS. On Linux the automated tests also cover the extensions of all [languages](#languages) below,
+and on Windows they run without them.
 
 ## Installing
 
@@ -89,14 +91,50 @@ merged pull requests. On Windows, the files may stay until another VS Code windo
 
 ## Languages
 
-| Language | Extension |
-|---|---|
-| TypeScript, JavaScript | included in VS Code |
-| Go | `golang.go`, with `gopls` |
-| Python | `ms-python.python` and `ms-python.vscode-pylance` |
-| Java, with Maven or Gradle | `redhat.java` |
+| Language | Extension | Also needs | Definition | References | Implementation |
+|---|---|---|---|---|---|
+| TypeScript | included in VS Code | - | yes | yes | yes |
+| JavaScript | included in VS Code | - | yes | yes | - |
+| Python | [`ms-python.python`](https://marketplace.visualstudio.com/items?itemName=ms-python.python) + [`ms-python.vscode-pylance`](https://marketplace.visualstudio.com/items?itemName=ms-python.vscode-pylance) | - | yes | yes | yes |
+| Java | [`redhat.java`](https://marketplace.visualstudio.com/items?itemName=redhat.java) | - | yes | yes | yes |
+| Go | [`golang.go`](https://marketplace.visualstudio.com/items?itemName=golang.go) | `gopls` | yes | yes | yes |
+| C, C++ | [`ms-vscode.cpptools`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.cpptools) | - | yes | yes | - |
+| C# | [`ms-dotnettools.csharp`](https://marketplace.visualstudio.com/items?itemName=ms-dotnettools.csharp) | .NET SDK | yes | yes | yes |
+| PHP | [`bmewburn.vscode-intelephense-client`](https://marketplace.visualstudio.com/items?itemName=bmewburn.vscode-intelephense-client) | - | yes | yes | ¹ |
+| Ruby | [`Shopify.ruby-lsp`](https://marketplace.visualstudio.com/items?itemName=Shopify.ruby-lsp) | Ruby 3 ² | yes | yes | - |
+| Rust | [`rust-lang.rust-analyzer`](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer) | Rust | yes | yes | yes |
+| Kotlin | [`JetBrains.kotlin-server`](https://marketplace.visualstudio.com/items?itemName=JetBrains.kotlin-server) | Java | yes | yes | yes |
+| Swift | [`swiftlang.swift-vscode`](https://marketplace.visualstudio.com/items?itemName=swiftlang.swift-vscode) | Swift | yes | yes | yes |
+| Dart | [`Dart-Code.dart-code`](https://marketplace.visualstudio.com/items?itemName=Dart-Code.dart-code) | Dart SDK | yes | yes | yes |
+| Scala | [`scalameta.metals`](https://marketplace.visualstudio.com/items?itemName=scalameta.metals) | Java | yes | yes | yes |
+| Lua | [`sumneko.lua`](https://marketplace.visualstudio.com/items?itemName=sumneko.lua) | - | yes | yes | - |
+| Elixir | [`JakeBecker.elixir-ls`](https://marketplace.visualstudio.com/items?itemName=JakeBecker.elixir-ls) | Elixir | yes | yes | - |
+| Haskell | [`haskell.haskell`](https://marketplace.visualstudio.com/items?itemName=haskell.haskell) | GHCup ² | yes | yes | - |
+| R | [`REditorSupport.r`](https://marketplace.visualstudio.com/items?itemName=REditorSupport.r) | R, `languageserver` | yes | yes | - |
+| Julia | [`julialang.language-julia`](https://marketplace.visualstudio.com/items?itemName=julialang.language-julia) | Julia | yes | yes | - |
+| Perl | [`bscan.perlnavigator`](https://marketplace.visualstudio.com/items?itemName=bscan.perlnavigator) | Perl | yes | - | - |
+| Vue | [`Vue.volar`](https://marketplace.visualstudio.com/items?itemName=Vue.volar) | - | yes | yes | - |
+| Svelte | [`svelte.svelte-vscode`](https://marketplace.visualstudio.com/items?itemName=svelte.svelte-vscode) | - | yes | yes ³ | - |
+| Terraform | [`hashicorp.terraform`](https://marketplace.visualstudio.com/items?itemName=hashicorp.terraform) | - | yes | yes | - |
+| Shell script (Bash) | [`mads-hartmann.bash-ide-vscode`](https://marketplace.visualstudio.com/items?itemName=mads-hartmann.bash-ide-vscode) | - | yes | yes | - |
+| Zig | [`ziglang.vscode-zig`](https://marketplace.visualstudio.com/items?itemName=ziglang.vscode-zig) | - | yes | yes | - |
+| PowerShell | [`ms-vscode.PowerShell`](https://marketplace.visualstudio.com/items?itemName=ms-vscode.PowerShell) | PowerShell | yes | yes | - |
 
-Other languages work as far as their extensions support two copies of a project in one window. They are not tested.
+"Yes" was checked on Linux with VS Code and the real extension, on both sides of a review of a small project. A dash under
+Implementation means that it does not apply or was not checked. Perl Navigator does not find references.
+
+1. Going to an implementation is a paid feature of Intelephense.
+2. If you never used the extension on this computer, open a regular project first and wait for it to install its server.
+   Otherwise it does so for both sides at the same time, and one of them fails.
+3. TypeScript finds what a component uses only with `svelte.enable-ts-plugin`, which the extension offers to turn on.
+
+- For C and C++, `llvm-vs-code-extensions.vscode-clangd` also finds definitions. Without a `compile_commands.json` in the
+  repository, it finds references only in open files.
+- For C#, the review hides `.sln` and `.slnx` files from the explorer and search, because the extension would ask for one of
+  the two solutions and load only that side. C# Dev Kit was not tested.
+- For Kotlin, `fwcd.kotlin` did not find anything in our checks.
+
+Other languages work as far as their extensions support two copies of a project in one window.
 
 ### Dependencies
 
@@ -104,15 +142,15 @@ For JavaScript, TypeScript and Python, each side of the review reuses the packag
 lockfile is the same. Otherwise the extension offers to install them inside the review's own folder. It always asks
 first and shows the exact commands. **PR Reviewer: Install Dependencies...** brings the question back.
 
-Go and Java use the shared caches of your user, and their extensions may download what is missing.
+The other languages use the shared caches of your user, and their extensions may download what is missing.
 
 ## Security
 
 A pull request is someone else's code. This is what the extension does about it:
 
 - **Restricted Mode.** VS Code keeps language extensions off until you trust the review window. Trusting it lets them
-  analyze the code, and some of them run it: the Java extension runs Gradle build scripts, and the Java and Go
-  extensions can download dependencies. The extension never trusts a window for you.
+  analyze the code, and some of them run it, such as the build scripts of Gradle, Cargo, sbt, Mix or Swift packages.
+  Many can also download dependencies. The extension never trusts a window for you.
 - **Windows that are trusted already.** When you trusted a folder above the review, such as your home folder, or
   trusted the same review before, VS Code trusts it without asking. The extension then asks before it writes any file of
   the pull request to disk.
@@ -214,9 +252,10 @@ Creating and merging pull requests, editing code and applying suggestions are no
 - `npm run lint`
 - `npm test`
 - `npm run test:integration` runs the extension in a real VS Code
-- `npm run test:languages` checks navigation with the Go, Python and Java extensions installed on your machine (macOS only,
-  not part of CI). Add `go`, `python`, `maven`, `maven-modules`, `gradle` or
-  `restricted` after `--` to run only some of them
+- `npm run test:languages -- rust` checks navigation in Rust with its real extension, on macOS or Linux. The projects are in
+  `test/languages`, and `restricted` checks that nothing runs before the window is trusted. It copies the extensions
+  installed on your machine and downloads the others, but the servers may write to your caches. On GitHub, the **Languages**
+  workflow runs all of them when navigation changes, or by hand
 - `npm run package` builds the `.vsix`
 - `media/icon.png` comes from `media/icon.svg`. On macOS, `sips -s format png media/icon.svg --out media/icon.png` converts it
 

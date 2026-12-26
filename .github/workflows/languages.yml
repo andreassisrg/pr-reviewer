@@ -14,8 +14,6 @@ on:
       - test/integration/suite/languages*.ts
 permissions:
   contents: read
-concurrency:
-  group: languages-${{ github.ref }}
 jobs:
   navigate:
     strategy:
@@ -41,6 +39,9 @@ jobs:
           bin=$(ls -d /opt/hostedtoolcache/Ruby/3.4.*/x64/bin)
           echo "$bin" >> "$GITHUB_PATH"
           "$bin/gem" install ruby-lsp --no-document
+      - if: matrix.language == 'haskell'
+        # For the same reason as Ruby.
+        run: ghcup install hls latest --set && ghcup install stack latest --set && ghcup install cabal latest --set
       - if: matrix.language == 'r'
         # Packages built for this Ubuntu, instead of compiling them.
         run: |
