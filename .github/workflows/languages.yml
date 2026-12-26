@@ -4,7 +4,7 @@ name: Languages
 on:
   workflow_dispatch:
   push:
-    branches: [main, language-checks]
+    branches: [main]
     paths:
       - .github/workflows/languages.yml
       - src/languages/**
