@@ -5,6 +5,7 @@ import * as vscode from 'vscode';
 import type { DependencySetup } from '../../../src/dependencies/dependencySetup';
 import { greetLine } from '../../monorepo';
 import { folder, until } from '../window';
+import { extensionId } from '../../extensionId';
 
 const uri = (side: 'base' | 'head', path: string) => vscode.Uri.joinPath(folder(side === 'base' ? 'Base' : 'PR #8'), path);
 
@@ -41,7 +42,7 @@ describe('dependencies of the review window', () => {
   const installed = () => existsSync(join(folder('PR #8').fsPath, 'tools', 'node_modules', 'two'));
 
   before(async () => {
-    const extension = vscode.extensions.getExtension<{ dependencies: DependencySetup }>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<{ dependencies: DependencySetup }>(extensionId);
     assert.ok(extension);
     setup = (await extension.activate()).dependencies;
     await setup.missing();

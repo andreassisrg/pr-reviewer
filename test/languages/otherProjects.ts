@@ -47,8 +47,8 @@ const script = (extension: 'ts' | 'js', typed: boolean) => sample({
 });
 
 /** Components, whose scripts use modules that only exist on one side. */
-const component = (extension: 'vue' | 'svelte', id: string) => sample({
-  extensions: [id],
+const component = (extension: 'vue' | 'svelte', id: string, settings: Record<string, unknown>) => sample({
+  extensions: [id], settings,
   files: (_, name) => ({
     'package.json': '{ "name": "demo", "private": true, "type": "module" }\n',
     'tsconfig.json': `{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "strict": true }, "include": ["src/**/*.ts", "src/**/*.${extension}"] }\n`,
@@ -61,8 +61,8 @@ const component = (extension: 'vue' | 'svelte', id: string) => sample({
   path: (_, name) => `src/${name}.ts`, created: (_, name) => `${name}Greeting()`, type: (_, name) => `function ${name}Greeting`,
 });
 
-const c = (extensions: string[], settings?: Record<string, unknown>, needs?: string[]) => sample({
-  extensions, settings, needs,
+const c = (options: Partial<Sample>) => sample({
+  ...options,
   files: (_, name) => ({
     'main.c': `#include "${name}.h"\n#include "shared.h"\n\nint main(void) {\n  const char *greeting = ${name}_greet();\n  return greeting[0] + helper();\n}\n`,
     [`${name}.h`]: `#pragma once\n\nstatic inline const char *${name}_greet(void) {\n  return "${text(name)}";\n}\n`,
@@ -72,8 +72,8 @@ const c = (extensions: string[], settings?: Record<string, unknown>, needs?: str
   path: (_, name) => `${name}.h`, created: (_, name) => `${name}_greet()`, type: (_, name) => `*${name}_greet`,
 });
 
-const cpp = (extensions: string[], settings?: Record<string, unknown>, needs?: string[]) => sample({
-  extensions, settings, needs,
+const cpp = (options: Partial<Sample>) => sample({
+  ...options,
   files: (Name, name) => ({
     'main.cpp': `#include "${name}.h"\n#include "shared.h"\n\nint main() {\n  demo::${Name}Greeter greeter;\n  return greeter.greet()[0] + demo::helper();\n}\n`,
     'greeter.h': '#pragma once\n\nnamespace demo {\nclass Greeter {\npublic:\n  virtual const char *greet() const = 0;\n};\n}\n',
@@ -84,8 +84,10 @@ const cpp = (extensions: string[], settings?: Record<string, unknown>, needs?: s
   path: (_, name) => `${name}.h`, created: (Name) => `${Name}Greeter greeter`, type: (Name) => `class ${Name}Greeter`,
 });
 
-const kotlin = (extensions: string[], settings?: Record<string, unknown>) => sample({
-  extensions, settings, needs: ['java'],
+const kotlin = sample({
+  extensions: ['JetBrains.kotlin-server'], needs: ['java'],
+  // It asks for both before it starts.
+  settings: { 'intellij.region': 'americas', 'intellij.dataSharing': 'none' },
   files: (Name) => ({
     'pom.xml': '<project xmlns="http://maven.apache.org/POM/4.0.0"><modelVersion>4.0.0</modelVersion><groupId>demo</groupId><artifactId>app</artifactId><version>1</version>' +
       '<dependencies><dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.2.0</version></dependency></dependencies>' +
@@ -101,18 +103,25 @@ const kotlin = (extensions: string[], settings?: Record<string, unknown>) => sam
   method: 'greet()',
 });
 
+/** Without a compilation database, which repositories rarely include, it only finds references in files that are open. */
+const clangd: Partial<Sample> = {
+  extensions: ['llvm-vs-code-extensions.vscode-clangd'], settings: { 'clangd.path': 'clangd' }, needs: ['clangd'], references: false,
+};
+
 const csproj = '<Project Sdk="Microsoft.NET.Sdk">\n  <PropertyGroup>\n    <TargetFramework>net10.0</TargetFramework>\n  </PropertyGroup>\n</Project>\n';
 
 /** Checked with the extension that the README names for each language, downloaded when it is not installed. */
 export const otherProjects = {
   typescript: script('ts', true),
   javascript: script('js', false),
-  vue: component('vue', 'Vue.volar'),
-  svelte: component('svelte', 'svelte.svelte-vscode'),
-  c: c(['ms-vscode.cpptools']),
-  cpp: cpp(['ms-vscode.cpptools']),
-  'c-clangd': c(['llvm-vs-code-extensions.vscode-clangd'], { 'clangd.path': 'clangd' }, ['clangd']),
-  'cpp-clangd': cpp(['llvm-vs-code-extensions.vscode-clangd'], { 'clangd.path': 'clangd' }, ['clangd']),
+  // The welcome page of Vue opens once, over what is on screen.
+  vue: component('vue', 'Vue.volar', { 'vue.welcome.show': false }),
+  // The extension offers to turn this on. Without it, TypeScript does not know who uses it in a component.
+  svelte: component('svelte', 'svelte.svelte-vscode', { 'svelte.enable-ts-plugin': true }),
+  c: c({ extensions: ['ms-vscode.cpptools'] }),
+  cpp: cpp({ extensions: ['ms-vscode.cpptools'] }),
+  'c-clangd': c(clangd),
+  'cpp-clangd': cpp(clangd),
   csharp: sample({
     extensions: ['ms-dotnettools.csharp'], needs: ['dotnet'],
     files: (Name) => ({
@@ -165,8 +174,7 @@ export const otherProjects = {
     path: (_, name) => `src/${name}.rs`, created: (Name) => `${Name}Greeter {}`, type: (Name) => `struct ${Name}Greeter`,
     method: 'fn greet',
   }),
-  kotlin: kotlin(['JetBrains.kotlin-server'], { 'intellij.region': 'americas', 'intellij.dataSharing': 'none' }),
-  'kotlin-fwcd': kotlin(['fwcd.kotlin']),
+  kotlin,
   swift: sample({
     extensions: ['swiftlang.swift-vscode'], needs: ['swift'],
     files: (Name) => ({
@@ -230,7 +238,7 @@ export const otherProjects = {
     path: (_, name) => `lib/${name}_greeter.ex`, created: (_, name) => `${name}_greet()`, type: (_, name) => `def ${name}_greet`,
   }),
   haskell: sample({
-    extensions: ['haskell.haskell'], settings: { 'haskell.manageHLS': 'GHCup' }, needs: ['ghcup'],
+    extensions: ['haskell.haskell'], settings: { 'haskell.manageHLS': 'GHCup', 'haskell.promptBeforeDownloads': false }, needs: ['ghcup'],
     files: (Name, name) => ({
       'demo.cabal': `cabal-version: 2.4\nname: demo\nversion: 0.1.0.0\n\nlibrary\n  exposed-modules: Main2, ${Name}, Shared\n  hs-source-dirs: src\n  build-depends: base\n  default-language: Haskell2010\n`,
       'src/Main2.hs': `module Main2 where\n\nimport ${Name}\nimport Shared\n\ngreeting :: String\ngreeting = ${name}Greet 1\n\nnumber :: Int\nnumber = helper 1\n`,
@@ -272,7 +280,7 @@ export const otherProjects = {
       'lib/Demo/Shared.pm': 'package Demo::Shared;\nuse strict;\nuse warnings;\n\nsub helper {\n    return 1;\n}\n\n1;\n',
     }),
     main: 'lib/Demo/Main.pm', shared: 'lib/Demo/Shared.pm',
-    path: (Name) => `lib/Demo/${Name}.pm`, created: (Name) => `Demo::${Name}::greet()`, type: () => 'sub greet',
+    path: (Name) => `lib/Demo/${Name}.pm`, created: () => 'greet()', type: () => 'sub greet',
     references: false,
   }),
   terraform: sample({

@@ -5,6 +5,7 @@ import type { ReviewComments } from '../../../src/comments/reviewComments';
 import type { SubmitReview } from '../../../src/submit/submitReview';
 import { inWebview } from '../webview';
 import { until } from '../window';
+import { extensionId } from '../../extensionId';
 
 type Submitted = { id: string; state: string; body: string; commit: { oid: string } };
 type Form = { notes: string[]; summary: string; error: string; events: string[]; checked: string; discard: boolean; busy: boolean };
@@ -20,7 +21,7 @@ describe('submitting a review, in a window that is not trusted', () => {
 
   before(async () => {
     assert.equal(vscode.workspace.isTrusted, false);
-    const extension = vscode.extensions.getExtension<{ conversation: Conversation; comments: ReviewComments; submit: SubmitReview }>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<{ conversation: Conversation; comments: ReviewComments; submit: SubmitReview }>(extensionId);
     assert.ok(extension);
     ({ conversation, comments, submit } = await extension.activate());
     await vscode.commands.executeCommand('prReviewer.refreshComments');

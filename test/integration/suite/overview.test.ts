@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { FileTreeNode } from '../../../src/overview/fileTree';
 import type { ReviewWindow } from '../../../src/review/reviewWindow';
 import { folder, until } from '../window';
+import { extensionId } from '../../extensionId';
 
 // This window is not trusted.
 describe('the overview of the review window', () => {
@@ -24,7 +25,7 @@ describe('the overview of the review window', () => {
   const about = ['#9 Redraw **[the](command:evil)** gallery', 'Draft | by guest', 'main ← guest:redraw', 'Description'];
 
   before(async () => {
-    const extension = vscode.extensions.getExtension<ReviewWindow>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<ReviewWindow>(extensionId);
     assert.ok(extension);
     review = await extension.activate();
     assert.equal(vscode.workspace.isTrusted, false);

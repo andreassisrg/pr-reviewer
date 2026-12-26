@@ -26,6 +26,12 @@ const accepted = [
   'java.project.sourcePaths', 'python.analysis.exclude', 'python.analysis.extraPaths', 'python.analysis.include',
 ];
 
+/**
+ * The C# extension opens a solution by itself only when it finds a single one, and here each side has its own. When it
+ * finds none, it opens every project of both sides.
+ */
+const solutions = ['*.sln', '*.slnx'];
+
 /** Whether the file on disk may differ from the one the repository tracks. File systems may ignore case. */
 export function isExtendedByReview(path: string): boolean {
   return path.toLowerCase() === settingsPath;
@@ -45,11 +51,17 @@ export async function applySettings(worktree: string, side: Side): Promise<void>
 
   const tracked = (fileInfo && parseSettings(await readFile(file, 'utf8'))) ?? {};
   const own = Object.fromEntries(Object.entries(tracked).filter(([name]) => accepted.includes(name)));
-  const isMaven = (await git(['ls-files', '-z', '--', ':(glob)**/pom.xml'], { cwd: worktree })) !== '';
+  const has = async (...names: string[]) => (await git(['ls-files', '-z', '--', ...names.map((pattern) => `:(glob)**/${pattern}`)], { cwd: worktree })) !== '';
+  const [isMaven, hasSolution] = await Promise.all([has('pom.xml'), has(...solutions)]);
   const name = typeof own[template] === 'string' && own[template] ? own[template] : '[groupId]-[artifactId]';
-  const hidden = fileInfo
-    ? { 'search.exclude': { [settingsPath]: true } }
-    : { 'files.exclude': { [folderInfo ? settingsPath : '.vscode']: true } };
+  const excluded = [
+    ...(fileInfo ? [] : [folderInfo ? settingsPath : '.vscode']),
+    ...(hasSolution ? solutions.map((pattern) => `**/${pattern}`) : []),
+  ];
+  const hidden = {
+    ...(fileInfo && { 'search.exclude': { [settingsPath]: true } }),
+    ...(excluded.length > 0 && { 'files.exclude': Object.fromEntries(excluded.map((pattern) => [pattern, true])) }),
+  };
   await mkdir(folder, { recursive: true });
   await writeFile(file, JSON.stringify({ ...own, ...hidden, ...reviewSettings, ...(isMaven && { [template]: `${name}-${side}` }) }, null, 2));
 }

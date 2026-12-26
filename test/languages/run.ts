@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, createWriteStream, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { downloadAndUnzipVSCode, resolveCliArgsFromVSCodeExecutablePath, runTests } from '@vscode/test-electron';
@@ -9,6 +9,7 @@ import { git, write } from '../fixtures';
 import { emulateFocus, freePort } from '../integration/focus';
 import { otherProjects } from './otherProjects';
 import { projects, type Project } from './projects';
+import { extensionId } from '../extensionId';
 
 /** Runs the real language extensions over a review of each project, on macOS or Linux. */
 const checkout = resolve(__dirname, '../../..');
@@ -16,7 +17,7 @@ const logs = join(checkout, 'out', 'languages');
 const installed = join(homedir(), '.vscode', 'extensions');
 const gradle = { version: '8.14.3', sha256: 'bd71102213493060956ec229d946beee57158dbd89d0e62b91bca0fa2c5f3531' };
 /** Only a safety net: the tests have shorter limits of their own. */
-const limit = 900_000;
+const limit = 720_000;
 const isMac = process.platform === 'darwin';
 
 class Skipped extends Error {}
@@ -136,7 +137,7 @@ async function run(stage: string, vscodeExecutablePath: string): Promise<void> {
     const mergeBaseSha = commit('base');
     git(remote, 'rm', '-rq', '.');
     const headSha = commit('head');
-    const store = new SessionStore(join(root, 'u', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'));
+    const store = new SessionStore(join(root, 'u', 'User', 'globalStorage', extensionId, 'sessions'));
     const session = await store.prepare({
       clonePath: remote, fetchUrl: remote,
       pullRequest: { owner: 'octo', repo: 'demo', number: 7, title: 'Modernize', author: 'someone', url: 'https://github.com/octo/demo/pull/7', headSha, mergeBaseSha },
@@ -165,6 +166,11 @@ async function run(stage: string, vscodeExecutablePath: string): Promise<void> {
       stdout: log,
       stderr: log,
     });
+  } catch (error) {
+    // What the extensions themselves wrote.
+    const written = join(root, 'u', 'logs');
+    if (existsSync(written)) cpSync(written, join(logs, `${stage}-vscode`), { recursive: true });
+    throw error;
   } finally {
     stopEmulation();
     clearTimeout(deadline);

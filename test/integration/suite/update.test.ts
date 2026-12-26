@@ -5,6 +5,7 @@ import type { ReviewWindow } from '../../../src/review/reviewWindow';
 import { git, padding, shifted } from '../../fixtures';
 import { openAt, pause, uri, type Side } from '../view';
 import { until } from '../window';
+import { extensionId } from '../../extensionId';
 
 const far = padding.split('\n').length - 1;
 const run = (command: string, ...args: unknown[]) => vscode.commands.executeCommand(command, ...args);
@@ -22,7 +23,7 @@ describe('a pull request that moves on during the review', () => {
     const record = (message: string) => { messages.push(message); return Promise.resolve(undefined); };
     vscode.window.showInformationMessage = record;
     vscode.window.showErrorMessage = record;
-    const extension = vscode.extensions.getExtension<ReviewWindow>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<ReviewWindow>(extensionId);
     assert.ok(extension);
     review = await extension.activate();
     settings = (vscode.workspace.workspaceFolders ?? []).map(({ uri: folder }) =>

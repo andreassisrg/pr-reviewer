@@ -62,7 +62,7 @@ export class Navigator {
       if (target === definition && locations.length > 0) return this.go(references);
       const word = editor.document.getText(editor.document.getWordRangeAtPosition(position));
       vscode.window.setStatusBarMessage(`$(info) No ${target.name} found for '${word.slice(0, 40)}'`, 4000);
-      void suggestExtension(editor.document.languageId);
+      void suggestExtension(editor.document);
       return;
     }
     if (elsewhere.length === 1) return this.view.reveal(only);

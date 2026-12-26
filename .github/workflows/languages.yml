@@ -22,7 +22,7 @@ jobs:
       fail-fast: false
       matrix:
         language: [typescript, javascript, vue, svelte, python, go, maven, maven-modules, gradle, c, cpp, c-clangd, cpp-clangd, csharp, php, ruby, rust,
-          kotlin, kotlin-fwcd, swift, dart, scala, lua, elixir, haskell, r, julia, perl, terraform, bash, zig, powershell, restricted]
+          kotlin, swift, dart, scala, lua, elixir, haskell, r, julia, perl, terraform, bash, zig, powershell, restricted]
     name: ${{ matrix.language }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
@@ -35,12 +35,15 @@ jobs:
       - if: endsWith(matrix.language, '-clangd')
         run: sudo apt-get update -q && sudo apt-get install -yq clangd
       - if: matrix.language == 'ruby'
-        run: echo "GEM_HOME=$HOME/gems" >> "$GITHUB_ENV" && sudo apt-get update -q && sudo apt-get install -yq ruby-dev ruby-bundler libyaml-dev
+        run: ls -d /opt/hostedtoolcache/Ruby/3.4.*/x64/bin >> "$GITHUB_PATH"
       - if: matrix.language == 'r'
         # Packages built for this Ubuntu, instead of compiling them.
         run: |
           sudo apt-get update -q && sudo apt-get install -yq --no-install-recommends r-base
           sudo Rscript -e 'options(HTTPUserAgent = sprintf("R/%s R (%s)", getRversion(), paste(getRversion(), R.version$platform, R.version$arch, R.version$os)), repos = "https://packagemanager.posit.co/cran/__linux__/noble/latest"); install.packages("languageserver"); library(languageserver)'
+      - if: matrix.language == 'swift'
+        # The language server is only next to the real compiler, not next to the link to it.
+        run: dirname "$(readlink -f "$(command -v swift)")" >> "$GITHUB_PATH"
       - if: matrix.language == 'dart'
         uses: dart-lang/setup-dart@cee4e449d4fea02e63936d7de06aebedcd436e91 # v1.9.0
       - if: matrix.language == 'elixir'

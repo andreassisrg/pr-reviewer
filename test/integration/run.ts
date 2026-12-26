@@ -11,6 +11,7 @@ import { createFixture, forcePush, git, push, removeFixture } from '../fixtures'
 import { createGallery, galleryRequest } from '../gallery';
 import { createMonorepo, monorepoRequest } from '../monorepo';
 import { FakeReviews } from './fakeReviews';
+import { extensionId } from '../extensionId';
 
 /** What GitHub answers about the pull request of the overview suite. */
 function galleryRoutes(sha: string, finished: boolean): Record<string, unknown> {
@@ -176,7 +177,7 @@ async function main(): Promise<void> {
     const workspaceFile = readFileSync(resultFile, 'utf8');
     await launch('inherited', workspaceFile, 'u', true, '', false);
     // The copies share one repository, so its files are checked out before.
-    const sessions = new SessionStore(join(fixture.root, 'u', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'));
+    const sessions = new SessionStore(join(fixture.root, 'u', 'User', 'globalStorage', extensionId, 'sessions'));
     const entered = await sessions.enter((await sessions.fromWorkspaceFile(workspaceFile))!);
     await entered?.lease.release();
     const copyTo = (userData: string) => {
@@ -184,11 +185,11 @@ async function main(): Promise<void> {
       cpSync(join(fixture.root, 'u', 'User', 'globalStorage'), join(copied, 'User', 'globalStorage'), { recursive: true });
       return join(copied, relative(join(fixture.root, 'u'), workspaceFile));
     };
-    const dependencies = await new SessionStore(join(fixture.root, 'd', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
+    const dependencies = await new SessionStore(join(fixture.root, 'd', 'User', 'globalStorage', extensionId, 'sessions'))
       .prepare(monorepoRequest(monorepo));
-    const overview = await new SessionStore(join(fixture.root, 'o', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions'))
+    const overview = await new SessionStore(join(fixture.root, 'o', 'User', 'globalStorage', extensionId, 'sessions'))
       .prepare(galleryRequest(gallery));
-    const updated = join(fixture.root, 'p', 'User', 'globalStorage', 'andreassisrg.pr-reviewer', 'sessions');
+    const updated = join(fixture.root, 'p', 'User', 'globalStorage', extensionId, 'sessions');
     const { headSha, baseSha } = fixture;
     const update = await new SessionStore(updated).prepare({
       clonePath: fixture.clone, fetchUrl: fixture.remote,

@@ -5,6 +5,7 @@ import { otherProjects } from '../../languages/otherProjects';
 import { buildMarker, projects, type Project } from '../../languages/projects';
 import { expectView, openAt, pause, uri, view } from '../view';
 import { until } from '../window';
+import { extensionId } from '../../extensionId';
 
 const language = process.env['PR_REVIEWER_LANGUAGE'] ?? '';
 const project = ({ ...projects, ...otherProjects } as Record<string, Project>)[language]!;
@@ -12,7 +13,7 @@ const helper = project.helper ?? 'helper()';
 /** What the declaration of the helper and its calls have in common. */
 const helperName = /[\w-]*helper/i.exec(helper)![0];
 /** Some servers download or build a lot before their first answer. */
-const patience = 420_000;
+const patience = ['julia', 'haskell', 'scala'].includes(language) ? 540_000 : 180_000;
 const sides = ['head', 'base'] as const;
 const fileName = (path: string) => path.split('/').pop();
 const run = (command: string) => vscode.commands.executeCommand(command);
@@ -41,7 +42,7 @@ describe(`navigating ${language} code from either side of the diff`, function ()
 
   before(async function () {
     // The files only reach the disk when the extension starts.
-    await vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.activate();
+    await vscode.extensions.getExtension(extensionId)?.activate();
     this.timeout(patience + 30_000);
     // Many servers only start when a file of their language is on screen.
     for (const side of sides) await openAt(side, project.main, project.only[side].created);

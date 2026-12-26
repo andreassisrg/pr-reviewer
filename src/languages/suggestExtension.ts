@@ -1,21 +1,18 @@
 import * as vscode from 'vscode';
 import { notify } from '../notify';
+import { findLanguage } from './languages';
 
-const extensions: Record<string, { id: string; language: string }> = {
-  go: { id: 'golang.go', language: 'Go' },
-  python: { id: 'ms-python.python', language: 'Python' },
-  java: { id: 'redhat.java', language: 'Java' },
-};
 const suggested = new Set<string>();
 
 /** Points to the extension that would have found something, once per language in each window. */
-export async function suggestExtension(languageId: string): Promise<void> {
-  const extension = extensions[languageId];
+export async function suggestExtension({ languageId, uri }: vscode.TextDocument): Promise<void> {
+  const language = findLanguage(languageId, uri.path);
   // Before the window is trusted, installed extensions look missing too.
-  if (!extension || !vscode.workspace.isTrusted || suggested.has(languageId) || vscode.extensions.getExtension(extension.id)) return;
-  suggested.add(languageId);
+  if (!language || !vscode.workspace.isTrusted || suggested.has(language.name)) return;
+  if (language.extensions.some((id) => vscode.extensions.getExtension(id))) return;
+  suggested.add(language.name);
   const show = 'Show Extension';
   const choice = await notify.info(
-    `Navigating ${extension.language} code needs the ${extension.language} extension, which is not installed or is disabled.`, show);
-  if (choice === show) await vscode.commands.executeCommand('extension.open', extension.id);
+    `Navigating ${language.name} code needs the ${language.name} extension, which is not installed or is disabled.`, show);
+  if (choice === show) await vscode.commands.executeCommand('extension.open', language.extensions[0]);
 }

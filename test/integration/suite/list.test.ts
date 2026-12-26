@@ -4,13 +4,14 @@ import * as vscode from 'vscode';
 import type { ListNode, PullRequestList } from '../../../src/list/pullRequestList';
 import type { StoredReviews } from '../../../src/list/storedReviews';
 import type { ReviewSession } from '../../../src/review/session';
+import { extensionId } from '../../extensionId';
 
 describe('the pull request list', () => {
   let list: PullRequestList;
   let stored: StoredReviews;
 
   before(async () => {
-    const extension = vscode.extensions.getExtension<{ pullRequests: PullRequestList; storedReviews: StoredReviews }>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<{ pullRequests: PullRequestList; storedReviews: StoredReviews }>(extensionId);
     assert.ok(extension);
     ({ pullRequests: list, storedReviews: stored } = await extension.activate());
   });

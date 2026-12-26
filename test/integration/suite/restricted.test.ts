@@ -1,6 +1,7 @@
 import * as assert from 'node:assert/strict';
 import * as vscode from 'vscode';
 import { folder, until } from '../window';
+import { extensionId } from '../../extensionId';
 
 describe('the review window before it is trusted', () => {
   it('opens on the first changed file as a diff, pairing the rename', async () => {
@@ -14,6 +15,6 @@ describe('the review window before it is trusted', () => {
 
   it('was not trusted on behalf of the user', async () => {
     assert.equal(vscode.workspace.isTrusted, false);
-    await until('the extension', () => vscode.extensions.getExtension('andreassisrg.pr-reviewer')?.isActive || undefined);
+    await until('the extension', () => vscode.extensions.getExtension(extensionId)?.isActive || undefined);
   });
 });

@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { Conversation } from '../../../src/comments/conversation';
 import type { ReviewComments } from '../../../src/comments/reviewComments';
 import { folder, until } from '../window';
+import { extensionId } from '../../extensionId';
 
 type Stored = { threads: { path: string; side: string; line: number | null; comments: { body: string; state: string }[] }[]; pending?: { commitSha: string } };
 
@@ -13,7 +14,7 @@ describe('review comments, in a window that is not trusted', () => {
 
   before(async () => {
     assert.equal(vscode.workspace.isTrusted, false);
-    const extension = vscode.extensions.getExtension<{ conversation: Conversation; comments: ReviewComments }>('andreassisrg.pr-reviewer');
+    const extension = vscode.extensions.getExtension<{ conversation: Conversation; comments: ReviewComments }>(extensionId);
     assert.ok(extension);
     ({ conversation, comments } = await extension.activate());
     await vscode.commands.executeCommand('prReviewer.refreshComments');

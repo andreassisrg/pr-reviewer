@@ -292,6 +292,13 @@ describe('keeping both Maven projects apart', () => {
     expect(settings(basePath)[template]).toBeDefined();
   });
 
+  it('hides C# solutions, so that the projects of both sides open', async () => {
+    const sha = commit({ 'src/Demo.sln': '' }, '.vscode');
+    const { basePath, headPath } = await prepare(fixture.baseSha, sha);
+    expect(settings(headPath)['files.exclude']).toEqual({ '.vscode': true, '**/*.sln': true, '**/*.slnx': true });
+    expect(settings(basePath)['files.exclude']).toBeUndefined();
+  });
+
   it.each([
     ['disagree', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true }'],
     ['cannot be read here, but maybe by VS Code', '{ "files.readonlyInclude": { "**": false }, "git.enabled": true, oops'],
