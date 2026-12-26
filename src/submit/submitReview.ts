@@ -25,7 +25,7 @@ export class SubmitReview implements FormHandler {
 
   constructor(
     private readonly pull: PullRequest, private readonly conversation: Conversation,
-    private readonly comments: Pick<ReviewComments, 'notSent' | 'refresh'>,
+    private readonly comments: Pick<ReviewComments, 'countNotSent' | 'refresh'>,
     private readonly report: (error: unknown, retry?: () => void) => void,
   ) {}
 
@@ -144,7 +144,7 @@ export class SubmitReview implements FormHandler {
   }
 
   private async confirmed(event: ReviewEvent, state: ReviewState): Promise<boolean> {
-    const found = warnings(this.pull, state, event, this.comments.notSent().length);
+    const found = warnings(this.pull, state, event, this.comments.countNotSent());
     if (found.length === 0) return true;
     const action = `${eventLabels[event]} Anyway`;
     const question = event === 'APPROVE' ? 'Approve this pull request?' : 'Submit this review?';

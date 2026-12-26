@@ -10,6 +10,7 @@ import { CommentError, type Conversation, type OutgoingComment, type Target } fr
 import { insideOneHunk, readHunks, type Hunks } from './hunks';
 import { findMovedLines } from './movedLines';
 import { placeThread } from './placement';
+import { TypedText } from './typedText';
 
 /** Text GitHub did not confirm. It stays in an editor inside its thread until it is sent or discarded. */
 class UnsentComment implements vscode.Comment {
@@ -32,6 +33,7 @@ type Report = (error: unknown, retry?: () => void) => void;
 /** Shows the review threads in the diffs with VS Code's own comment widgets, and sends what is written there. */
 export class ReviewComments {
   private readonly controller = vscode.comments.createCommentController('prReviewer.comments', 'Pull Request Review');
+  private readonly typed = new TypedText();
   /** By id on GitHub. */
   readonly threads = new Map<string, vscode.CommentThread>();
   /** Threads created here, by the id of the comment they were sent with. */
@@ -71,12 +73,20 @@ export class ReviewComments {
       command('resolveThread', (thread: vscode.CommentThread) => this.setResolved(thread, true)),
       command('unresolveThread', (thread: vscode.CommentThread) => this.setResolved(thread, false)),
       command('refreshComments', () => this.refresh()),
+      this.typed.register(),
     );
   }
 
-  /** Texts that would be lost with this window. */
+  /** The comments that GitHub did not confirm. */
   notSent(): vscode.Comment[] {
     return [...this.unsent.values()].flat();
+  }
+
+  /** How many texts would be lost with this window. */
+  countNotSent(): number {
+    const failed = [...this.unsent.values()].flat().map(({ body }) => body);
+    const typed = this.typed.all().filter((text) => !failed.includes(text));
+    return failed.length + typed.length;
   }
 
   async refresh(): Promise<void> {
@@ -222,6 +232,7 @@ export class ReviewComments {
       this.moved.delete(message);
       const id = await this.conversation.send(message, draft);
       this.sent.set(id, thread);
+      this.typed.forget(body);
       this.replaceUnsent(thread, sending, undefined);
       const arrived = this.conversation.threads.find(({ comments }) => comments.some((comment) => comment.id === id));
       const shown = arrived && this.threads.get(arrived.id);

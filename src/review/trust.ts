@@ -19,7 +19,7 @@ export async function askAboutTrust({ number, author }: { number: number; author
   const manage = 'Manage Workspace Trust';
   const choice = await ask(
     `Open pull request #${number} by @${author} in a trusted window?`,
-    'VS Code already trusts this window, probably because you trusted a folder above it. Language extensions will analyze this code, ' +
+    'VS Code already trusts this window, because you trusted this review before or a folder above it. Language extensions will analyze this code, ' +
       'and some of them can run it.\n\nTo review it in Restricted Mode, stop trusting that folder first.',
     open, manage,
   );

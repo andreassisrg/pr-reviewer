@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import * as vscode from 'vscode';
 import type { ReviewWindow } from '../../../src/review/reviewWindow';
 import { git, padding, shifted } from '../../fixtures';
-import { pause, uri, type Side } from '../view';
+import { openAt, pause, uri, type Side } from '../view';
 import { until } from '../window';
 
 const far = padding.split('\n').length - 1;
@@ -172,6 +172,21 @@ describe('a pull request that moves on during the review', () => {
     review.finish.confirm = (_number, detail) => { asked.push(detail); return Promise.resolve(accept); };
     assert.equal(await run('prReviewer.finishReview'), false);
     assert.match(asked[0] ?? '', /2 comments were not sent/);
+
+    // Text in a box that was never submitted, which VS Code does not announce.
+    await openAt('head', 'src/main.ts', 'modern()');
+    await pause(1500); // VS Code asks for the commenting ranges after a delay.
+    await vscode.commands.executeCommand('workbench.action.addComment');
+    await until('the comment box', () => (vscode.workspace.textDocuments.some((document) => document.uri.scheme === 'comment' && document.getText() === '') ? true : undefined));
+    await pause(300);
+    await vscode.commands.executeCommand('type', { text: 'typed only' });
+    assert.equal(await run('prReviewer.finishReview'), false);
+    assert.match(asked[1] ?? '', /3 comments were not sent/);
+    // Hiding its tab closes the box, but VS Code keeps the text.
+    await vscode.commands.executeCommand('vscode.diff', uri('base', 'src/shared.ts'), uri('head', 'src/shared.ts'), 'shared.ts', { preview: false });
+    await pause(1000);
+    assert.equal(await run('prReviewer.finishReview'), false);
+    assert.match(asked[2] ?? '', /3 comments were not sent/);
     assert.match(asked[0] ?? '', /3 pending comments stay there/);
     accept = true;
     assert.equal(await run('prReviewer.finishReview'), true);

@@ -24,7 +24,7 @@ export class FinishReview {
   }
 
   async finish(): Promise<boolean> {
-    const detail = describeLosses(this.comments.notSent().length, this.conversation.pending?.draftCount ?? 0, this.submit.hasUnsavedSummary);
+    const detail = describeLosses(this.comments.countNotSent(), this.conversation.pending?.draftCount ?? 0, this.submit.hasUnsavedSummary);
     if (detail && !(await this.confirm(this.session.pullRequest.number, detail))) return false;
     await this.store.finish(this.session);
     // The user can still keep the window open, when VS Code asks before closing it. The review then goes on.
