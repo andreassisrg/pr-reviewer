@@ -53,7 +53,10 @@ export class Navigator {
       this.find(target, uri, position));
     if (vscode.window.activeTextEditor !== editor || !editor.selection.active.isEqual(position)) return;
 
-    const isHere = (location: vscode.Location) => location.uri.toString() === uri.toString() && location.range.contains(position);
+    // Some servers only answer with the point where a name starts.
+    const here = editor.document.getWordRangeAtPosition(position);
+    const isHere = ({ uri: found, range }: vscode.Location) =>
+      found.toString() === uri.toString() && (range.contains(position) || (here?.contains(range.start) ?? false));
     const elsewhere = locations.filter((location) => !isHere(location));
     const [only] = elsewhere;
 

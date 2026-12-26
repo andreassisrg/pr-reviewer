@@ -51,6 +51,8 @@ const component = (extension: 'vue' | 'svelte', id: string, settings: Record<str
   extensions: [id], settings,
   files: (_, name) => ({
     'package.json': '{ "name": "demo", "private": true, "type": "module" }\n',
+    // Svelte only helps TypeScript in projects that have it installed.
+    [`node_modules/${extension}/package.json`]: `{ "name": "${extension}", "version": "5.0.0" }\n`,
     'tsconfig.json': `{ "compilerOptions": { "module": "esnext", "moduleResolution": "bundler", "strict": true }, "include": ["src/**/*.ts", "src/**/*.${extension}"] }\n`,
     [`src/Main.${extension}`]: `<script ${extension === 'vue' ? 'setup ' : ''}lang="ts">\nimport * as ${name} from './${name}';\nimport * as shared from './shared';\n\nconst greeting = ${name}.${name}Greeting();\nconst number = shared.helper();\n</script>\n\n` +
       (extension === 'vue' ? '<template>\n  <p>{{ greeting }} {{ number }}</p>\n</template>\n' : '<p>{greeting} {number}</p>\n'),

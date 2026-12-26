@@ -35,7 +35,12 @@ jobs:
       - if: endsWith(matrix.language, '-clangd')
         run: sudo apt-get update -q && sudo apt-get install -yq clangd
       - if: matrix.language == 'ruby'
-        run: ls -d /opt/hostedtoolcache/Ruby/3.4.*/x64/bin >> "$GITHUB_PATH"
+        # The server is there, as for anyone who used the extension before. On its first use, it is installed for both
+        # sides at the same time, and one of the installations fails.
+        run: |
+          bin=$(ls -d /opt/hostedtoolcache/Ruby/3.4.*/x64/bin)
+          echo "$bin" >> "$GITHUB_PATH"
+          "$bin/gem" install ruby-lsp --no-document
       - if: matrix.language == 'r'
         # Packages built for this Ubuntu, instead of compiling them.
         run: |
